@@ -62,3 +62,15 @@ Inspect Registered Routes: Run python artisan route:list to view all active URIs
 Build Views: Place HTML templates inside resources/views/ and render them from controllers using dot notation (e.g., posts.index).
 
 Monitor Application Logs: Check storage/logs/pylara.log for recorded application events and error tracebacks.
+
+pip install "pylara @ git+[https://github.com/virendrakumarmishra/pylara-framework.git](https://github.com/virendrakumarmishra/pylara-framework.git)"
+
+Installation:
+
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+pip install git+https://github.com/virendrakumarmishra/pylara-framework.git
+
+pylara --help
+pylara new my-app
