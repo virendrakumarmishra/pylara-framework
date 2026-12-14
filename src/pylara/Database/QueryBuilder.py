@@ -11,6 +11,7 @@ class QueryBuilder:
         self._wheres: list[tuple[str, str, object]] = []
         self._orders: list[tuple[str, str]] = []
         self._limit: int | None = None
+        self._eager_loads: list[str] = []
 
     def select(self, *columns: str) -> "QueryBuilder":
         if columns:
@@ -62,7 +63,13 @@ class QueryBuilder:
 
         rows = self.connection.select(sql, bindings)
         if self.model_cls:
-            return [self.model_cls.hydrate(row) for row in rows]
+            results = []
+            for row in rows:
+                instance = self.model_cls.hydrate(row)
+                if self._eager_loads:
+                    instance.load(*self._eager_loads)
+                results.append(instance)
+            return results
         return rows
 
     def first(self):
@@ -88,3 +95,7 @@ class QueryBuilder:
         where_sql, where_bindings = self._build_where_clause()
         sql = f"DELETE FROM {self.table}{where_sql}"
         return self.connection.statement(sql, where_bindings)
+
+    def with_(self, *relations: str) -> "QueryBuilder":
+        self._eager_loads.extend(relations)
+        return self

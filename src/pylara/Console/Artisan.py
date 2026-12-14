@@ -23,6 +23,11 @@ class Artisan:
         commands = {
             "serve": lambda: self.serve(args),
             "migrate": self.migrate,
+            "migrate:rollback": lambda: self.migrate_rollback(args),
+            "migrate:reset": self.migrate_reset,
+            "migrate:refresh": lambda: self.migrate_refresh(args),
+            "migrate:fresh": self.migrate_fresh,
+            "migrate:status": self.migrate_status,
             "make:migration": lambda: self.make_migration(args),
             "make:controller": lambda: self.make_controller(args),
             "make:model": lambda: self.make_model(args),
@@ -200,14 +205,28 @@ class Artisan:
                 f"    Schema.drop_if_exists(\"{create_table}\")\n"
             )
 
-        table_comment = f" # Modify table: {alter_table}" if alter_table else ""
+        if alter_table:
+            return (
+                "from pylara.Database.Schema import Schema, Blueprint\n\n\n"
+                "def up():\n"
+                "    def build(table: Blueprint):\n"
+                "        # Add or drop columns, e.g. table.string(\"bio\").nullable()\n"
+                "        pass\n\n"
+                f"    Schema.table(\"{alter_table}\", build)\n\n\n"
+                "def down():\n"
+                "    def build(table: Blueprint):\n"
+                "        # Reverse column changes, e.g. table.drop_column(\"bio\")\n"
+                "        pass\n\n"
+                f"    Schema.table(\"{alter_table}\", build)\n"
+            )
+
         return (
             "from pylara.Database.Schema import Schema, Blueprint\n\n\n"
             "def up():\n"
-            f"    # Run the migrations.{table_comment}\n"
+            "    # Run the migrations.\n"
             "    pass\n\n\n"
             "def down():\n"
-            f"    # Reverse the migrations.{table_comment}\n"
+            "    # Reverse the migrations.\n"
             "    pass\n"
         )
 
@@ -257,15 +276,24 @@ class Artisan:
             print(f"  {r.method:<7} {r.uri:<28} {action_label}{name_label}")
         print()
 
-    def migrate(self):
+    def _migrator(self):
         from pylara.Database.Connection import Connection
         from pylara.Database.Schema import Migrator
 
-        migrator = Migrator(
+        return Migrator(
             connection=self.app.make(Connection),
             migrations_path=self.app.base_path("database/migrations"),
         )
-        ran = migrator.run()
+
+    @staticmethod
+    def _parse_step_option(args: list[str]) -> int | None:
+        for arg in args:
+            if arg.startswith("--step="):
+                return int(arg.split("=", 1)[1])
+        return None
+
+    def migrate(self):
+        ran = self._migrator().run()
         if not ran:
             print("\n   INFO  Nothing to migrate.\n")
         else:
@@ -273,6 +301,68 @@ class Artisan:
             for name in ran:
                 print(f"  {name} ............................................ DONE")
             print()
+
+    def migrate_rollback(self, args: list[str]):
+        step = self._parse_step_option(args)
+        rolled_back = self._migrator().rollback(step=step)
+        if not rolled_back:
+            print("\n   INFO  Nothing to rollback.\n")
+        else:
+            print("\n   INFO  Rolling back migrations.\n")
+            for name in rolled_back:
+                print(f"  {name} ............................................ DONE")
+            print()
+
+    def migrate_reset(self):
+        rolled_back = self._migrator().reset()
+        if not rolled_back:
+            print("\n   INFO  Nothing to reset.\n")
+        else:
+            print("\n   INFO  Rolling back all migrations.\n")
+            for name in rolled_back:
+                print(f"  {name} ............................................ DONE")
+            print()
+
+    def migrate_refresh(self, args: list[str]):
+        step = self._parse_step_option(args)
+        migrator = self._migrator()
+        rolled_back = migrator.rollback(step=step) if step is not None else migrator.reset()
+        if rolled_back:
+            print("\n   INFO  Rolling back migrations.\n")
+            for name in rolled_back:
+                print(f"  {name} ............................................ DONE")
+
+        ran = migrator.run()
+        if ran:
+            print("\n   INFO  Running migrations.\n")
+            for name in ran:
+                print(f"  {name} ............................................ DONE")
+        elif not rolled_back:
+            print("\n   INFO  Nothing to refresh.")
+        print()
+
+    def migrate_fresh(self):
+        print("\n   INFO  Dropping all tables.")
+        ran = self._migrator().fresh()
+        if not ran:
+            print("   INFO  Nothing to migrate.\n")
+        else:
+            print("   INFO  Running migrations.\n")
+            for name in ran:
+                print(f"  {name} ............................................ DONE")
+            print()
+
+    def migrate_status(self):
+        items = self._migrator().status()
+        if not items:
+            print("\n   INFO  No migrations found.\n")
+            return
+
+        print()
+        for item in items:
+            status_label = f"[Batch {item['batch']}] Ran" if item["ran"] else "Pending"
+            print(f"  {item['migration']:<52} {status_label}")
+        print()
 
     # -------------------------------------------------------------------------
     # Development Server & Auto-Reloader
@@ -382,6 +472,11 @@ class Artisan:
         print("Available commands:")
         print("  serve             Serve the application on the Python development server")
         print("  migrate           Run the database migrations")
+        print("  migrate:rollback  Rollback the last database migration")
+        print("  migrate:reset     Rollback all database migrations")
+        print("  migrate:refresh   Reset and re-run all migrations")
+        print("  migrate:fresh     Drop all tables and re-run all migrations")
+        print("  migrate:status    Show the status of each migration")
         print("  key:generate      Set the application key in .env")
         print("  route:list        List all registered routes")
         print("  make:controller   Create a new controller class")

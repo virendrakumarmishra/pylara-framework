@@ -1,30 +1,37 @@
 # pylara-framework/src/pylara/Database/Model.py
 from datetime import datetime, timezone
-from pylara.Database.Connection import Connection
+import re
 from pylara.Database.QueryBuilder import QueryBuilder
 
 
-class ModelMeta(type):
-    """Allow class-level query chaining like User.where(...) and User.all()."""
-
-    def __getattr__(cls, name: str):
-        query = cls.query()
-        if hasattr(query, name):
-            return getattr(query, name)
-        raise AttributeError(f"Model '{cls.__name__}' has no attribute '{name}'")
+def _to_snake_case(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
-class Model(metaclass=ModelMeta):
-    table: str | None = None
+# class _RelationDescriptor:
+#     """Internal marker so __getattr__ knows a method defines an Eloquent relationship."""
+
+#     def __init__(self, query_or_model, is_collection: bool):
+#         self.target = query_or_model
+#         self.is_collection = is_collection
+
+#     def resolve(self):
+#         if self.is_collection:
+#             return self.target.get()
+#         return self.target
+
+
+class Model:
+    table: str = ""
     primary_key: str = "id"
     fillable: list[str] = []
     hidden: list[str] = []
     timestamps: bool = True
 
-    def __init__(self, attributes: dict = None):
+    def __init__(self, attributes: dict | None = None, exists: bool = False):
         object.__setattr__(self, "_attributes", {})
-        object.__setattr__(self, "_original", {})
-        object.__setattr__(self, "_exists", False)
+        object.__setattr__(self, "_relations", {})
+        object.__setattr__(self, "exists", exists)
         if attributes:
             self.fill(attributes)
 
@@ -32,40 +39,15 @@ class Model(metaclass=ModelMeta):
     def get_table(cls) -> str:
         if cls.table:
             return cls.table
-        return cls.__name__.lower() + "s"
+        snake = _to_snake_case(cls.__name__)
+        return snake if snake.endswith("s") else f"{snake}s"
 
     @classmethod
     def query(cls) -> QueryBuilder:
+        from pylara.Database.Connection import Connection
         from pylara.Support.helpers import app
 
-        conn = app(Connection)
-        return QueryBuilder(conn, cls.get_table(), model_cls=cls)
-
-    @classmethod
-    def hydrate(cls, row: dict) -> "Model":
-        instance = cls()
-        object.__setattr__(instance, "_attributes", dict(row))
-        object.__setattr__(instance, "_original", dict(row))
-        object.__setattr__(instance, "_exists", True)
-        return instance
-
-    def fill(self, attributes: dict) -> "Model":
-        for key, value in attributes.items():
-            if not self.fillable or key in self.fillable or key == self.primary_key:
-                self._attributes[key] = value
-        return self
-
-    def __getattr__(self, name: str):
-        attrs = object.__getattribute__(self, "_attributes")
-        if name in attrs:
-            return attrs[name]
-        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
-
-    def __setattr__(self, name: str, value) -> None:
-        if name.startswith("_"):
-            object.__setattr__(self, name, value)
-        else:
-            self._attributes[name] = value
+        return QueryBuilder(app(Connection), cls.get_table(), model_cls=cls)
 
     @classmethod
     def all(cls) -> list["Model"]:
@@ -73,50 +55,168 @@ class Model(metaclass=ModelMeta):
 
     @classmethod
     def find(cls, record_id):
-        return cls.query().find(record_id, primary_key=cls.primary_key)
+        if record_id is None:
+            return None
+        return cls.query().where(cls.primary_key, record_id).first()
+
+    @classmethod
+    def where(cls, column: str, operator_or_value, value=None) -> QueryBuilder:
+        return cls.query().where(column, operator_or_value, value)
+
+    @classmethod
+    def order_by(cls, column: str, direction: str = "ASC") -> QueryBuilder:
+        return cls.query().order_by(column, direction)
+
+    @classmethod
+    def with_(cls, *relations: str) -> QueryBuilder:
+        return cls.query().with_(*relations)
 
     @classmethod
     def create(cls, attributes: dict) -> "Model":
-        instance = cls(attributes)
+        instance = cls()
+        instance.fill(attributes)
         instance.save()
         return instance
+
+    def fill(self, attributes: dict) -> "Model":
+        for key, value in attributes.items():
+            if not self.fillable or key in self.fillable or key == self.primary_key or key in ("created_at", "updated_at"):
+                self._attributes[key] = value
+        return self
 
     def save(self) -> bool:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         if self.timestamps:
-            if not self._exists and "created_at" not in self._attributes:
-                self._attributes["created_at"] = now
             self._attributes["updated_at"] = now
+            if not self.exists and "created_at" not in self._attributes:
+                self._attributes["created_at"] = now
 
-        if self._exists:
-            pk_val = self._attributes.get(self.primary_key)
-            dirty = {
-                k: v
-                for k, v in self._attributes.items()
-                if k != self.primary_key and self._original.get(k) != v
-            }
-            if dirty:
-                self.query().where(self.primary_key, pk_val).update(dirty)
-        else:
-            insert_data = {
-                k: v for k, v in self._attributes.items() if k != self.primary_key
-            }
-            new_id = self.query().insert(insert_data)
-            self._attributes[self.primary_key] = new_id
-            object.__setattr__(self, "_exists", True)
+        if self.exists and self.primary_key in self._attributes:
+            pk_val = self._attributes[self.primary_key]
+            payload = {k: v for k, v in self._attributes.items() if k != self.primary_key}
+            self.query().where(self.primary_key, pk_val).update(payload)
+            return True
 
-        object.__setattr__(self, "_original", dict(self._attributes))
+        inserted_id = self.query().insert(self._attributes)
+        self._attributes[self.primary_key] = inserted_id
+        self.exists = True
         return True
 
     def delete(self) -> bool:
-        if not self._exists:
+        if not self.exists or self.primary_key not in self._attributes:
             return False
-        pk_val = self._attributes.get(self.primary_key)
+        pk_val = self._attributes[self.primary_key]
         self.query().where(self.primary_key, pk_val).delete()
-        object.__setattr__(self, "_exists", False)
+        self.exists = False
         return True
 
+    # -------------------------------------------------------------------------
+    # Eloquent Relationships
+    # -------------------------------------------------------------------------
+
+    def has_many(
+        self,
+        related_cls: type["Model"],
+        foreign_key: str | None = None,
+        local_key: str | None = None,
+    ) -> QueryBuilder:
+        fk = foreign_key or f"{_to_snake_case(self.__class__.__name__)}_id"
+        lk = local_key or self.primary_key
+        local_val = self._attributes.get(lk)
+        return related_cls.where(fk, local_val)
+
+    def has_one(
+        self,
+        related_cls: type["Model"],
+        foreign_key: str | None = None,
+        local_key: str | None = None,
+    ):
+        fk = foreign_key or f"{_to_snake_case(self.__class__.__name__)}_id"
+        lk = local_key or self.primary_key
+        local_val = self._attributes.get(lk)
+        return related_cls.where(fk, local_val).first()
+
+    def belongs_to(
+        self,
+        related_cls: type["Model"],
+        foreign_key: str | None = None,
+        owner_key: str | None = None,
+    ):
+        fk = foreign_key or f"{_to_snake_case(related_cls.__name__)}_id"
+        ok = owner_key or related_cls.primary_key
+        fk_val = self._attributes.get(fk)
+        if fk_val is None:
+            return None
+        return related_cls.where(ok, fk_val).first()
+
+    def load(self, *relations: str) -> "Model":
+        """Eagerly load one or more relationship names onto this model instance."""
+        for rel_name in relations:
+            if rel_name in self._relations:
+                continue
+            attr = getattr(type(self), rel_name, None)
+            if callable(attr):
+                result = attr(self)
+                if isinstance(result, QueryBuilder):
+                    self._relations[rel_name] = result.get()
+                else:
+                    self._relations[rel_name] = result
+        return self
+
+    # -------------------------------------------------------------------------
+    # Attribute Access & Serialization
+    # -------------------------------------------------------------------------
+
+    _INTERNAL_ATTRS = frozenset({
+        "_attributes", "_relations", "exists", "table", "primary_key",
+        "fillable", "hidden", "timestamps", "_INTERNAL_ATTRS",
+        "get_table", "query", "all", "find", "where", "order_by",
+        "with_", "create", "hydrate", "fill", "save", "delete",
+        "has_many", "has_one", "belongs_to", "load", "to_dict",
+    })
+
+    def __getattribute__(self, name: str):
+        if name.startswith("__") or name in Model._INTERNAL_ATTRS:
+            return object.__getattribute__(self, name)
+
+        attrs = object.__getattribute__(self, "_attributes")
+        if name in attrs:
+            return attrs[name]
+
+        relations = object.__getattribute__(self, "_relations")
+        if name in relations:
+            return relations[name]
+
+        # Check if `name` is a relationship method defined on the subclass (e.g. User.posts, Post.user)
+        cls_attr = getattr(type(self), name, None)
+        if callable(cls_attr):
+            result = cls_attr(self)
+            resolved = result.get() if isinstance(result, QueryBuilder) else result
+            relations[name] = resolved
+            return resolved
+
+        return object.__getattribute__(self, name)
+
+    def __setattr__(self, name: str, value) -> None:
+        if name in ("_attributes", "_relations", "exists"):
+            object.__setattr__(self, name, value)
+        else:
+            self._attributes[name] = value
+
     def to_dict(self) -> dict:
-        return {
-            k: v for k, v in self._attributes.items() if k not in self.hidden
-        }
+        data = {k: v for k, v in self._attributes.items() if k not in self.hidden}
+        for rel_name, rel_val in self._relations.items():
+            if isinstance(rel_val, list):
+                data[rel_name] = [item.to_dict() if isinstance(item, Model) else item for item in rel_val]
+            elif isinstance(rel_val, Model):
+                data[rel_name] = rel_val.to_dict()
+            else:
+                data[rel_name] = rel_val
+        return data
+
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} {self._attributes}>"
+
+    @classmethod
+    def hydrate(cls, row: dict) -> "Model":
+        return cls(dict(row), exists=True)

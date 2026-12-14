@@ -192,7 +192,7 @@ class Router:
 
     def _run_action(self, action, request, params):
         self.app.singleton(type(request), lambda _: request)
-        if isinstance(action, tuple):
+        if isinstance(action, (tuple, list)):
             controller_cls, method_name = action
             controller = self.app.make(controller_cls)
             if not hasattr(controller, method_name):

@@ -28,5 +28,11 @@ class Connection:
         self._conn.commit()
         return cursor.rowcount
 
+    def execute(self, sql: str, params: list | tuple = ()):
+        cursor = self._conn.cursor()
+        cursor.execute(sql, list(params))
+        self._conn.commit()
+        return cursor
+
     def close(self) -> None:
         self._conn.close()
