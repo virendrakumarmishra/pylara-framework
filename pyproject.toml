@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling >= 1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pylara"
+version = "0.1.0"
+description = "A Laravel-inspired MVC web framework for Python"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "Jinja2>=3.1",
+]
+
+[project.scripts]
+pylara = "pylara.Console.Installer:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pylara"]
+ignore-vcs = true
+
+[tool.hatch.build.targets.sdist]
+ignore-vcs = true

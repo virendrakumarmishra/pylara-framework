@@ -1,0 +1,391 @@
+# pylara-framework/src/pylara/Console/Artisan.py
+import base64
+from datetime import datetime
+from importlib.resources import files
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+from wsgiref.simple_server import make_server
+
+
+class Artisan:
+    def __init__(self, app):
+        self.app = app
+
+    def handle(self, argv: list[str]):
+        command = argv[1] if len(argv) > 1 else "list"
+        args = argv[2:]
+
+        commands = {
+            "serve": lambda: self.serve(args),
+            "migrate": self.migrate,
+            "make:migration": lambda: self.make_migration(args),
+            "make:controller": lambda: self.make_controller(args),
+            "make:model": lambda: self.make_model(args),
+            "make:request": lambda: self.make_request(args),
+            "make:middleware": lambda: self.make_middleware(args),
+            "key:generate": self.key_generate,
+            "route:list": self.route_list,
+        }
+
+        if command in commands:
+            commands[command]()
+        else:
+            if command not in ("list", "--help", "-h"):
+                print(f"\n   ERROR  Command \"{command}\" is not defined.\n")
+            self.list_commands()
+
+    # -------------------------------------------------------------------------
+    # Stub & Scaffolding Generators
+    # -------------------------------------------------------------------------
+
+    @staticmethod
+    def _render_stub(stub_name: str, replacements: dict[str, str]) -> str:
+        content = files("pylara.stubs").joinpath(stub_name).read_text(encoding="utf-8")
+        for key, value in replacements.items():
+            content = content.replace(f"{{{{ {key} }}}}", value)
+        return content
+
+    def _write_generated_file(self, relative_path: str, content: str, label: str, force: bool = False) -> bool:
+        target = self.app.base_path(relative_path)
+        if target.exists() and not force:
+            print(f"\n   ERROR  {label} [{relative_path}] already exists. Use --force to overwrite.\n")
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        print(f"\n   INFO  {label} [{relative_path}] created successfully.")
+        return True
+
+    def make_controller(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:controller PostController [--resource|-r] [--api] [--force]\n")
+            return
+
+        name = args[0].strip()
+        flags = set(args[1:])
+        force = "--force" in flags
+        is_api = "--api" in flags
+        is_resource = "--resource" in flags or "-r" in flags
+
+        # Derive singular route parameter name (e.g., PostController -> post)
+        base = re.sub(r"Controller$", "", name) or "item"
+        singular = base[:-1].lower() if base.lower().endswith("s") and len(base) > 1 else base.lower()
+
+        if is_api:
+            stub = "controller.api.stub"
+        elif is_resource:
+            stub = "controller.resource.stub"
+        else:
+            stub = "controller.stub"
+
+        content = self._render_stub(stub, {"class_name": name, "param_name": singular})
+        self._write_generated_file(f"app/Http/Controllers/{name}.py", content, "Controller", force=force)
+        print()
+
+    def make_model(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:model Post [-m] [-c] [-r] [-mcr] [--force]\n")
+            return
+
+        name = args[0].strip()
+        raw_flags = args[1:]
+        force = "--force" in raw_flags
+
+        # Parse combined short flags like -mcr, -mc, -mr
+        short_chars = set()
+        for flag in raw_flags:
+            if flag.startswith("-") and not flag.startswith("--"):
+                short_chars.update(flag[1:])
+
+        with_migration = "--migration" in raw_flags or "m" in short_chars or "a" in short_chars
+        with_resource = "--resource" in raw_flags or "r" in short_chars or "a" in short_chars
+        with_controller = "--controller" in raw_flags or "c" in short_chars or with_resource
+
+        snake_singular = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+        table_name = snake_singular if snake_singular.endswith("s") else f"{snake_singular}s"
+
+        content = self._render_stub("model.stub", {"class_name": name, "table_name": table_name})
+        self._write_generated_file(f"app/Models/{name}.py", content, "Model", force=force)
+
+        if with_migration:
+            self.make_migration([f"create_{table_name}_table"])
+
+        if with_controller:
+            ctrl_args = [f"{name}Controller"]
+            if with_resource:
+                ctrl_args.append("--resource")
+            if force:
+                ctrl_args.append("--force")
+            self.make_controller(ctrl_args)
+        else:
+            print()
+
+    def make_request(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:request StorePostRequest [--force]\n")
+            return
+
+        name = args[0].strip()
+        force = "--force" in args[1:]
+        content = self._render_stub("request.stub", {"class_name": name})
+        self._write_generated_file(f"app/Http/Requests/{name}.py", content, "Request", force=force)
+        print()
+
+    def make_middleware(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:middleware CheckRole [--force]\n")
+            return
+
+        name = args[0].strip()
+        force = "--force" in args[1:]
+        content = self._render_stub("middleware.stub", {"class_name": name})
+        self._write_generated_file(f"app/Http/Middleware/{name}.py", content, "Middleware", force=force)
+        print()
+
+    def make_migration(self, args: list[str]):
+        if not args or args[0].startswith("--"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:migration create_posts_table [--create=posts] [--table=posts]\n")
+            return
+
+        raw_name = args[0].strip()
+        snake_name = re.sub(r"(?<!^)(?=[A-Z])", "_", raw_name).lower().replace("-", "_")
+
+        create_table = None
+        alter_table = None
+
+        for arg in args[1:]:
+            if arg.startswith("--create="):
+                create_table = arg.split("=", 1)[1].strip()
+            elif arg.startswith("--table="):
+                alter_table = arg.split("=", 1)[1].strip()
+
+        if not create_table and not alter_table:
+            match = re.match(r"^create_(.+)_table$", snake_name)
+            if match:
+                create_table = match.group(1)
+
+        timestamp = datetime.now().strftime("%Y_%m_%d_%H%M%S")
+        filename = f"{timestamp}_{snake_name}.py"
+
+        migrations_dir = self.app.base_path("database/migrations")
+        migrations_dir.mkdir(parents=True, exist_ok=True)
+        target_path = migrations_dir / filename
+
+        content = self._build_migration_stub(create_table=create_table, alter_table=alter_table)
+        target_path.write_text(content, encoding="utf-8")
+
+        print(f"\n   INFO  Migration [database/migrations/{filename}] created successfully.\n")
+
+    @staticmethod
+    def _build_migration_stub(create_table: str | None = None, alter_table: str | None = None) -> str:
+        if create_table:
+            return (
+                "from pylara.Database.Schema import Schema, Blueprint\n\n\n"
+                "def up():\n"
+                "    def build(table: Blueprint):\n"
+                "        table.id()\n"
+                "        # Add your columns here, e.g. table.string(\"title\")\n"
+                "        table.timestamps()\n\n"
+                f"    Schema.create(\"{create_table}\", build)\n\n\n"
+                "def down():\n"
+                f"    Schema.drop_if_exists(\"{create_table}\")\n"
+            )
+
+        table_comment = f" # Modify table: {alter_table}" if alter_table else ""
+        return (
+            "from pylara.Database.Schema import Schema, Blueprint\n\n\n"
+            "def up():\n"
+            f"    # Run the migrations.{table_comment}\n"
+            "    pass\n\n\n"
+            "def down():\n"
+            f"    # Reverse the migrations.{table_comment}\n"
+            "    pass\n"
+        )
+
+    # -------------------------------------------------------------------------
+    # Utility & Database Commands
+    # -------------------------------------------------------------------------
+
+    def key_generate(self):
+        """Generate a cryptographically secure 32-byte base64 APP_KEY and write it to .env."""
+        key = "base64:" + base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+        env_path = self.app.base_path(".env")
+
+        if not env_path.exists():
+            example_path = self.app.base_path(".env.example")
+            if example_path.exists():
+                env_path.write_text(example_path.read_text(encoding="utf-8"), encoding="utf-8")
+            else:
+                env_path.write_text(f"APP_KEY={key}\n", encoding="utf-8")
+                print(f"\n   INFO  Application key [{key}] set successfully.\n")
+                return
+
+        text = env_path.read_text(encoding="utf-8")
+        if re.search(r"^APP_KEY=.*$", text, flags=re.MULTILINE):
+            text = re.sub(r"^APP_KEY=.*$", f"APP_KEY={key}", text, flags=re.MULTILINE)
+        else:
+            text = text.rstrip() + f"\nAPP_KEY={key}\n"
+
+        env_path.write_text(text, encoding="utf-8")
+        print(f"\n   INFO  Application key [{key}] set successfully.\n")
+
+    def route_list(self):
+        """Display all registered routes in a clean Laravel-style table."""
+        from pylara.Routing.Router import Router
+
+        router = self.app.make(Router)
+        if not router.routes:
+            print("\n   INFO  Your application doesn't have any routes.\n")
+            return
+
+        print()
+        for r in router.routes:
+            if isinstance(r.action, tuple):
+                action_label = f"{r.action[0].__name__}@{r.action[1]}"
+            else:
+                action_label = "Closure"
+            name_label = f" ({r._name})" if r._name else ""
+            print(f"  {r.method:<7} {r.uri:<28} {action_label}{name_label}")
+        print()
+
+    def migrate(self):
+        from pylara.Database.Connection import Connection
+        from pylara.Database.Schema import Migrator
+
+        migrator = Migrator(
+            connection=self.app.make(Connection),
+            migrations_path=self.app.base_path("database/migrations"),
+        )
+        ran = migrator.run()
+        if not ran:
+            print("\n   INFO  Nothing to migrate.\n")
+        else:
+            print("\n   INFO  Running migrations.\n")
+            for name in ran:
+                print(f"  {name} ............................................ DONE")
+            print()
+
+    # -------------------------------------------------------------------------
+    # Development Server & Auto-Reloader
+    # -------------------------------------------------------------------------
+
+    def serve(self, args: list[str]):
+        host = "127.0.0.1"
+        port = 8000
+        no_reload = False
+
+        for arg in args:
+            if arg.startswith("--host="):
+                host = arg.split("=", 1)[1]
+            elif arg.startswith("--port="):
+                port = int(arg.split("=", 1)[1])
+            elif arg == "--no-reload":
+                no_reload = True
+
+        if no_reload or os.environ.get("PYLARA_RELOADER_WORKER") == "1":
+            self._run_wsgi_server(host, port)
+            return
+
+        self._run_with_reloader(host, port)
+
+    def _run_wsgi_server(self, host: str, port: int):
+        try:
+            with make_server(host, port, self.app) as httpd:
+                httpd.serve_forever()
+        except KeyboardInterrupt:
+            sys.exit(0)
+
+    def _run_with_reloader(self, host: str, port: int):
+        print(f"\n   INFO  Server running on [http://{host}:{port}].")
+        print("   INFO  Auto-reload enabled. Watching for file changes...\n")
+        print("  Press Ctrl+C to stop the server\n")
+
+        watch_dirs = self._get_watch_directories()
+        snapshot = self._take_snapshot(watch_dirs)
+        process = self._spawn_worker()
+
+        try:
+            while True:
+                time.sleep(0.8)
+                current_snapshot = self._take_snapshot(watch_dirs)
+
+                if current_snapshot != snapshot:
+                    changed_file = self._find_changed_file(snapshot, current_snapshot)
+                    print(f"   INFO  Change detected in [{changed_file}]. Restarting server...")
+                    snapshot = current_snapshot
+                    self._terminate_worker(process)
+                    process = self._spawn_worker()
+        except KeyboardInterrupt:
+            self._terminate_worker(process)
+            print("\nServer stopped.")
+            sys.exit(0)
+
+    def _get_watch_directories(self) -> list[Path]:
+        import pylara
+
+        dirs = [self.app.base_path()]
+        framework_root = Path(pylara.__file__).resolve().parent
+        if framework_root not in dirs:
+            dirs.append(framework_root)
+        return dirs
+
+    def _take_snapshot(self, directories: list[Path]) -> dict[str, float]:
+        ignored_dirs = {".venv", "venv", "__pycache__", ".git", "node_modules", "storage"}
+        mtimes: dict[str, float] = {}
+
+        for base_dir in directories:
+            if not base_dir.exists():
+                continue
+            for root, dirs, files in os.walk(base_dir):
+                dirs[:] = [d for d in dirs if d not in ignored_dirs]
+                for filename in files:
+                    if filename.endswith((".py", ".html")) or filename == ".env":
+                        full_path = os.path.join(root, filename)
+                        try:
+                            mtimes[full_path] = os.stat(full_path).st_mtime
+                        except OSError:
+                            pass
+        return mtimes
+
+    def _find_changed_file(self, old: dict[str, float], new: dict[str, float]) -> str:
+        base = str(self.app.base_path())
+        for path, mtime in new.items():
+            if path not in old or old[path] != mtime:
+                return os.path.relpath(path, base) if path.startswith(base) else os.path.basename(path)
+        return "project files"
+
+    def _spawn_worker(self) -> subprocess.Popen:
+        env = os.environ.copy()
+        env["PYLARA_RELOADER_WORKER"] = "1"
+        return subprocess.Popen([sys.executable, *sys.argv], env=env)
+
+    @staticmethod
+    def _terminate_worker(process: subprocess.Popen) -> None:
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+    def list_commands(self):
+        print("PyLara Framework 0.1.0\n")
+        print("Available commands:")
+        print("  serve             Serve the application on the Python development server")
+        print("  migrate           Run the database migrations")
+        print("  key:generate      Set the application key in .env")
+        print("  route:list        List all registered routes")
+        print("  make:controller   Create a new controller class")
+        print("  make:migration    Create a new migration file")
+        print("  make:middleware   Create a new middleware class")
+        print("  make:model        Create a new Eloquent model class")
+        print("  make:request      Create a new form request class")

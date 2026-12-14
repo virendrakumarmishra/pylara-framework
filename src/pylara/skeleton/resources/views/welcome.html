@@ -1,0 +1,18 @@
+<!-- my-test-app/resources/views/welcome.html -->
+{% extends "layouts/app.html" %}
+
+{% block title %}Welcome - {{ config('app.name') }}{% endblock %}
+
+{% block content %}
+    <h1>Welcome to {{ config('app.name') }}</h1>
+    <p>Hello, <strong>{{ developer }}</strong>! Your Laravel-style Python template engine is live.</p>
+
+    <h3>Active Features:</h3>
+    <ul>
+        {% for feature in features %}
+            <li>{{ feature }}</li>
+        {% endfor %}
+    </ul>
+
+    <p><a href="{{ route('users.index') }}">View Users JSON API &rarr;</a></p>
+{% endblock %}

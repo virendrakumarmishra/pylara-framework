@@ -1,0 +1,64 @@
+PyLara — Installation & Usage Guide
+
+A simple, step-by-step guide to installing PyLara and building web applications with its Laravel-inspired workflow.
+
+1. Prerequisites
+
+Python 3.10 or higher installed on your system.
+
+pip (Python package manager) available in your terminal.
+
+2. Installation Steps
+
+Create a Workspace Folder
+Create a directory where you want to store your projects and open it in your terminal or PowerShell.
+
+Create a Virtual Environment
+Initialize an isolated Python virtual environment inside your workspace (python -m venv .venv).
+
+Activate the Virtual Environment
+
+Windows (PowerShell): Run .\.venv\Scripts\Activate.ps1
+
+macOS / Linux: Run source .venv/bin/activate
+
+Install the PyLara Package
+Install the framework via pip from PyPI, your GitHub repository, or the local .whl distribution file (pip install pylara or pip install pylara-0.1.0-py3-none-any.whl).
+
+3. Creating & Running a New Project
+
+Scaffold a New Application
+Run pylara new my-app to generate a complete Laravel-structured project folder with a pre-configured .env file and security key.
+
+Enter the Project Directory
+Navigate into your new application folder (cd my-app).
+
+Run Database Migrations
+Execute python artisan migrate to initialize the SQLite database and create the default tables.
+
+Start the Development Server
+Run python artisan serve and open http://127.0.0.1:8000 in your browser. The server automatically reloads whenever you save changes to your Python, HTML, or .env files.
+
+4. Daily Development Workflow
+
+Configure Environment Settings: Update application name, debug mode, and database settings in .env and config/*.py.
+
+Generate Models, Migrations & Controllers: Run python artisan make:model Post -mcr to create a model, database migration, and RESTful resource controller in one step.
+
+Create Individual Components:
+
+Controllers: python artisan make:controller PostController --resource
+
+Migrations: python artisan make:migration create_posts_table
+
+Form Validators: python artisan make:request StorePostRequest
+
+Middleware: python artisan make:middleware CheckRole
+
+Define Routes: Register web endpoints in routes/web.py and API endpoints (automatically prefixed with /api) in routes/api.py.
+
+Inspect Registered Routes: Run python artisan route:list to view all active URIs, HTTP methods, route names, and controller mappings.
+
+Build Views: Place HTML templates inside resources/views/ and render them from controllers using dot notation (e.g., posts.index).
+
+Monitor Application Logs: Check storage/logs/pylara.log for recorded application events and error tracebacks.

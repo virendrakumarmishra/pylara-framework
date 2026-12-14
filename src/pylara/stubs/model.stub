@@ -1,0 +1,6 @@
+from pylara.Database.Model import Model
+
+
+class {{ class_name }}(Model):
+    table = "{{ table_name }}"
+    fillable = []
