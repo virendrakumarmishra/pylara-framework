@@ -153,15 +153,53 @@ class Model:
             return None
         return related_cls.where(ok, fk_val).first()
 
+    def belongs_to_many(
+     self,
+     related_cls: type["Model"],
+     table: str | None = None,
+     foreign_pivot_key: str | None = None,
+     related_pivot_key: str | None = None,
+     parent_key: str | None = None,
+     related_key: str | None = None,
+ ):
+     import inspect
+     from pylara.Database.Relations.BelongsToMany import BelongsToMany
+
+     parent_snake = _to_snake_case(self.__class__.__name__)
+     related_snake = _to_snake_case(related_cls.__name__)
+
+     # Laravel convention: alphabetical singular table names joined by "_" (e.g., post_tag)
+     pivot_table = table or "_".join(sorted([parent_snake, related_snake]))
+     fk_pivot = foreign_pivot_key or f"{parent_snake}_id"
+     rk_pivot = related_pivot_key or f"{related_snake}_id"
+     p_key = parent_key or self.primary_key
+     r_key = related_key or related_cls.primary_key
+
+     # Detect the calling relationship method name (e.g., "tags") so attach/sync clears cache
+     caller_frame = inspect.currentframe().f_back
+     rel_name = caller_frame.f_code.co_name if caller_frame else None
+
+     return BelongsToMany(
+         parent=self,
+         related_cls=related_cls,
+         table=pivot_table,
+         foreign_pivot_key=fk_pivot,
+         related_pivot_key=rk_pivot,
+         parent_key=p_key,
+         related_key=r_key,
+         relation_name=rel_name,
+     )
+
     def load(self, *relations: str) -> "Model":
         """Eagerly load one or more relationship names onto this model instance."""
+        from pylara.Database.Relations.BelongsToMany import BelongsToMany
         for rel_name in relations:
             if rel_name in self._relations:
                 continue
             attr = getattr(type(self), rel_name, None)
             if callable(attr):
                 result = attr(self)
-                if isinstance(result, QueryBuilder):
+                if isinstance(result, (QueryBuilder, BelongsToMany)):
                     self._relations[rel_name] = result.get()
                 else:
                     self._relations[rel_name] = result
@@ -176,7 +214,7 @@ class Model:
         "fillable", "hidden", "timestamps", "_INTERNAL_ATTRS",
         "get_table", "query", "all", "find", "where", "order_by",
         "with_", "create", "hydrate", "fill", "save", "delete",
-        "has_many", "has_one", "belongs_to", "load", "to_dict", "paginate",
+        "has_many", "has_one", "belongs_to", "belongs_to_many", "load", "to_dict", "paginate",
     })
 
     def __getattribute__(self, name: str):
@@ -191,11 +229,17 @@ class Model:
         if name in relations:
             return relations[name]
 
-        # Check if `name` is a relationship method defined on the subclass (e.g. User.posts, Post.user)
+        # Check if `name` is a relationship method defined on the subclass (e.g. User.posts, Post.tags)
         cls_attr = getattr(type(self), name, None)
         if callable(cls_attr):
+            from pylara.Database.Relations.BelongsToMany import BelongsToMany
+
             result = cls_attr(self)
-            resolved = result.get() if isinstance(result, QueryBuilder) else result
+            resolved = (
+                result.get()
+                if isinstance(result, (QueryBuilder, BelongsToMany))
+                else result
+            )
             relations[name] = resolved
             return resolved
 
