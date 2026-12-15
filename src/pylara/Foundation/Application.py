@@ -180,7 +180,13 @@ class Application:
         self.singleton(AuthManager, lambda app: AuthManager(app))
 
     def handle_request(self, request: Request):
+        from pylara.Session.SessionManager import SessionManager
+
         self.instance(Request, request)
+        self.instance(
+            SessionManager,
+            SessionManager(self.base_path("storage/framework/sessions")),
+        )
         router = self.make(Router)
         try:
             return router.dispatch(request)

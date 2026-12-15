@@ -51,3 +51,17 @@ def route(name: str, **params) -> str:
 def view(template: str, data: dict = None, status: int = 200):
     """Render a view template from resources/views/ and return an HTTP Response."""
     return app(ViewEngine).render(template, data=data, status=status)
+
+def session(key: str | None = None, default=None):
+    from pylara.Session.SessionManager import SessionManager
+
+    mgr = app(SessionManager)
+    if key is None:
+        return mgr
+    return mgr.get(key, default)
+
+
+def redirect(to: str, status: int = 302):
+    from pylara.Http.Response import Response
+
+    return Response("", status=status, headers={"Location": to})

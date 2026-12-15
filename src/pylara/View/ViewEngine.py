@@ -1,6 +1,7 @@
 # pylara-framework/src/pylara/View/ViewEngine.py
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, FileSystemBytecodeCache, select_autoescape
+from markupsafe import Markup
 from pylara.Http.Response import Response
 
 
@@ -21,12 +22,17 @@ class ViewEngine:
         )
 
         # Register Laravel-like global helpers inside all templates
-        from pylara.Support.helpers import config, env, route
+        from pylara.Support.helpers import config, env, route, session
 
         self.env.globals.update({
             "config": config,
             "env": env,
             "route": route,
+            "session": session,
+            "csrf_token": lambda: session().token(),
+            "csrf_field": lambda: Markup(
+                f'<input type="hidden" name="_token" value="{session().token()}">'
+            ),
         })
 
     def render(self, view_name: str, data: dict = None, status: int = 200) -> Response:
