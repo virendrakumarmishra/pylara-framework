@@ -12,6 +12,7 @@ class QueryBuilder:
         self._orders: list[tuple[str, str]] = []
         self._limit: int | None = None
         self._eager_loads: list[str] = []
+        self._offset: int | None = None
 
     def select(self, *columns: str) -> "QueryBuilder":
         if columns:
@@ -61,6 +62,9 @@ class QueryBuilder:
         if self._limit is not None:
             sql += f" LIMIT {self._limit}"
 
+        if self._offset is not None:
+            sql += f" OFFSET {self._offset}"
+
         rows = self.connection.select(sql, bindings)
         if self.model_cls:
             results = []
@@ -99,3 +103,45 @@ class QueryBuilder:
     def with_(self, *relations: str) -> "QueryBuilder":
         self._eager_loads.extend(relations)
         return self
+
+    # Pagination logic
+    def offset(self, count: int) -> "QueryBuilder":
+        self._offset = int(count)
+        return self
+
+    def count(self) -> int:
+        where_sql, bindings = self._build_where_clause()
+        sql = f"SELECT COUNT(*) AS aggregate FROM {self.table}{where_sql}"
+        rows = self.connection.select(sql, bindings)
+        return int(rows[0]["aggregate"]) if rows else 0
+
+    def paginate(self, per_page: int = 15, page: int | None = None, page_name: str = "page"):
+        from pylara.Database.Paginator import Paginator
+        from pylara.Http.Request import Request
+        from pylara.Support.helpers import app
+
+        if page is None:
+            raw_page = 1
+            try:
+                req = app(Request)
+                if hasattr(req, "query") and isinstance(req.query, dict) and page_name in req.query:
+                    raw_page = req.query[page_name]
+                elif hasattr(req, "input"):
+                    raw_page = req.input(page_name, 1)
+                elif hasattr(req, "get"):
+                    raw_page = req.get(page_name, 1)
+            except Exception:
+                raw_page = 1
+
+            try:
+                page = int(raw_page)
+            except (TypeError, ValueError):
+                page = 1
+
+        page = max(1, int(page))
+        per_page = max(1, int(per_page))
+        total = self.count()
+        offset = (page - 1) * per_page
+
+        items = self.limit(per_page).offset(offset).get()
+        return Paginator(items=items, total=total, per_page=per_page, current_page=page)

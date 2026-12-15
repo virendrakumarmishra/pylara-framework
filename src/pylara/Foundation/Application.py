@@ -107,10 +107,18 @@ class Application:
         return self._base_path / sub if sub else self._base_path
 
     def bind(self, abstract, concrete=None):
+        self._singletons.pop(abstract, None)
         self._bindings[abstract] = {"concrete": concrete or abstract, "shared": False}
 
     def singleton(self, abstract, concrete=None):
+        self._singletons.pop(abstract, None)
         self._bindings[abstract] = {"concrete": concrete or abstract, "shared": True}
+
+    def instance(self, abstract, instance):
+        """Register an existing object instance as a shared singleton in the container."""
+        self._bindings[abstract] = {"concrete": lambda _app: instance, "shared": True}
+        self._singletons[abstract] = instance
+        return instance
 
     def make(self, abstract):
         if abstract in self._singletons:
@@ -162,10 +170,6 @@ class Application:
                 kwargs[name] = self.make(param.annotation)
         return func(**kwargs)
 
-    def handle_request(self, request: Request):
-        router = self.make(Router)
-        return router.dispatch(request)
-
     def bootstrap_logging(self) -> None:
         config_repo = self.make(Config)
         env_name = str(config_repo.get("app.env", "local"))
@@ -176,6 +180,7 @@ class Application:
         self.singleton(AuthManager, lambda app: AuthManager(app))
 
     def handle_request(self, request: Request):
+        self.instance(Request, request)
         router = self.make(Router)
         try:
             return router.dispatch(request)

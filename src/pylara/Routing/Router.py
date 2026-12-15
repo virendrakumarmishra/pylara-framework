@@ -174,7 +174,21 @@ class Router:
                 resolved.append(item)
         return resolved
 
+    def _bind_request(self, request) -> None:
+        """Bind the active request instance into the application container."""
+        from pylara.Http.Request import Request
+
+        if hasattr(self.app, "instance"):
+            self.app.instance(Request, request)
+            self.app.instance(type(request), request)
+        else:
+            if hasattr(self.app, "_instances"):
+                self.app._instances[Request] = request
+                self.app._instances[type(request)] = request
+            self.app.singleton(Request, lambda _: request)
+
     def dispatch(self, request):
+        self._bind_request(request)
         for route in self.routes:
             if route.method != request.method:
                 continue
@@ -191,7 +205,8 @@ class Router:
         return Response({"error": "Not Found"}, status=404)
 
     def _run_action(self, action, request, params):
-        self.app.singleton(type(request), lambda _: request)
+        self._bind_request(request)
+
         if isinstance(action, (tuple, list)):
             controller_cls, method_name = action
             controller = self.app.make(controller_cls)

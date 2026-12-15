@@ -54,6 +54,10 @@ class Model:
         return cls.query().get()
 
     @classmethod
+    def paginate(cls, per_page: int = 15, page: int | None = None):
+        return cls.query().paginate(per_page=per_page, page=page)
+
+    @classmethod
     def find(cls, record_id):
         if record_id is None:
             return None
@@ -172,7 +176,7 @@ class Model:
         "fillable", "hidden", "timestamps", "_INTERNAL_ATTRS",
         "get_table", "query", "all", "find", "where", "order_by",
         "with_", "create", "hydrate", "fill", "save", "delete",
-        "has_many", "has_one", "belongs_to", "load", "to_dict",
+        "has_many", "has_one", "belongs_to", "load", "to_dict", "paginate",
     })
 
     def __getattribute__(self, name: str):
