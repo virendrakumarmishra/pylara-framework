@@ -1,6 +1,9 @@
 import json
+from email.parser import BytesParser
+from email.policy import default as email_default
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs
+from pylara.Http.UploadedFile import UploadedFile
 
 
 class Request:
@@ -16,6 +19,7 @@ class Request:
         }
         self.headers = self._parse_headers(environ)
         self.cookies = self._parse_cookies(environ)
+        self.files: dict[str, UploadedFile | list[UploadedFile]] = {}
         self._body = self._parse_body(environ)
 
     def _parse_headers(self, environ: dict) -> dict:
@@ -40,17 +44,79 @@ class Request:
             length = int(environ.get("CONTENT_LENGTH") or 0)
             if length <= 0:
                 return {}
-            raw = environ["wsgi.input"].read(length).decode("utf-8")
-            if not raw:
+            raw_bytes = environ["wsgi.input"].read(length)
+            if not raw_bytes:
                 return {}
 
             content_type = environ.get("CONTENT_TYPE", "")
+
+            if "multipart/form-data" in content_type:
+                return self._parse_multipart(raw_bytes, content_type)
+
+            raw = raw_bytes.decode("utf-8")
             if "application/x-www-form-urlencoded" in content_type:
                 return {k: v[0] if len(v) == 1 else v for k, v in parse_qs(raw).items()}
 
             return json.loads(raw)
         except (ValueError, json.JSONDecodeError):
             return {}
+
+    def _parse_multipart(self, raw_bytes: bytes, content_type: str) -> dict:
+        header_block = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8")
+        msg = BytesParser(policy=email_default).parsebytes(header_block + raw_bytes)
+
+        fields: dict = {}
+        if not msg.is_multipart():
+            return fields
+
+        for part in msg.iter_parts():
+            disposition = part.get("Content-Disposition", "")
+            if "form-data" not in disposition:
+                continue
+
+            name = part.get_param("name", header="Content-Disposition")
+            filename = part.get_param("filename", header="Content-Disposition")
+            if not name:
+                continue
+
+            payload = part.get_payload(decode=True) or b""
+
+            if filename is not None:
+                if filename != "":
+                    uploaded = UploadedFile(
+                        filename=filename,
+                        content=payload,
+                        content_type=part.get_content_type(),
+                    )
+                    if name in self.files:
+                        existing = self.files[name]
+                        if isinstance(existing, list):
+                            existing.append(uploaded)
+                        else:
+                            self.files[name] = [existing, uploaded]
+                    else:
+                        self.files[name] = uploaded
+            else:
+                text_val = payload.decode("utf-8", errors="replace")
+                if name in fields:
+                    existing_val = fields[name]
+                    if isinstance(existing_val, list):
+                        existing_val.append(text_val)
+                    else:
+                        fields[name] = [existing_val, text_val]
+                else:
+                    fields[name] = text_val
+
+        return fields
+
+    def file(self, key: str) -> UploadedFile | list[UploadedFile] | None:
+        return self.files.get(key)
+
+    def has_file(self, key: str) -> bool:
+        item = self.files.get(key)
+        if isinstance(item, list):
+            return any(f.is_valid() for f in item)
+        return item is not None and item.is_valid()
 
     def cookie(self, key: str, default=None):
         return self.cookies.get(key, default)
@@ -59,7 +125,7 @@ class Request:
         return self._body.get(key, self.query.get(key, default))
 
     def all(self) -> dict:
-        return {**self.query, **self._body}
+        return {**self.query, **self._body, **self.files}
 
     def only(self, *keys: str) -> dict:
         """Return a subset of input containing only the specified keys."""
@@ -101,6 +167,10 @@ class Request:
             "ip": self.ip(),
             "query": self.query,
             "body": self._body,
+            "files": {
+                k: [f.to_dict() for f in v] if isinstance(v, list) else v.to_dict()
+                for k, v in self.files.items()
+            },
             "all": self.all(),
             "headers": self.headers,
             "cookies": self.cookies,

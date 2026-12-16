@@ -1,8 +1,10 @@
 # pylara-framework/src/pylara/Foundation/Application.py
 import importlib.util
 import inspect
+import mimetypes
 from pathlib import Path
 from pylara.Http.Request import Request
+from pylara.Http.Response import Response
 from pylara.Routing.Router import Router
 from pylara.Support.Env import Env
 from pylara.Support.Config import Config
@@ -41,19 +43,14 @@ class ApplicationBuilder:
         # 1. Load .env and config/ files before loading routes
         self.app.bootstrap_configuration()
 
-        # 2. Initialize Logging, Database, Views, and Auth
+        # 2. Initialize Logging, Database, Storage, Views, and Auth
         self.app.bootstrap_logging()
         self.app.bootstrap_database()
+        self.app.bootstrap_storage()
         self.app.bootstrap_views()
         self.app.bootstrap_auth()
 
-        # 2. Initialize Database Connection
-        self.app.bootstrap_database()
-
-        # 3. Register the View Engine (resources/views -> storage/framework/views)
-        self.app.bootstrap_views()
-
-        # 4. Register routes
+        # 3. Register routes
         router = self.app.make(Router)
 
         if self._routing.get("health"):
@@ -176,17 +173,37 @@ class Application:
         logger = Logger(self.base_path("storage/logs/pylara.log"), env_name=env_name)
         self.singleton(Logger, lambda app: logger)
 
+    def bootstrap_storage(self) -> None:
+        from pylara.Filesystem.StorageManager import StorageManager
+
+        mgr = StorageManager(self.base_path("storage/app"))
+        self.singleton(StorageManager, lambda app: mgr)
+
     def bootstrap_auth(self) -> None:
         self.singleton(AuthManager, lambda app: AuthManager(app))
 
     def handle_request(self, request: Request):
         from pylara.Session.SessionManager import SessionManager
+        from pylara.Support.Facades.Storage import Storage
 
         self.instance(Request, request)
         self.instance(
             SessionManager,
             SessionManager(self.base_path("storage/framework/sessions")),
         )
+
+        # Serve public uploaded files at /storage/<path>
+        if request.method == "GET" and request.path.startswith("/storage/"):
+            rel_path = request.path[len("/storage/"):]
+            if rel_path and Storage.exists(rel_path, disk="public"):
+                file_bytes = Storage.get(rel_path, binary=True, disk="public")
+                mime, _ = mimetypes.guess_type(rel_path)
+                return Response(
+                    file_bytes,
+                    status=200,
+                    headers={"Content-Type": mime or "application/octet-stream"},
+                )
+
         router = self.make(Router)
         try:
             return router.dispatch(request)
@@ -225,6 +242,7 @@ class Application:
 
         conn = Connection(db_path)
         self.singleton(Connection, lambda app: conn)
+
 
 class MiddlewareConfig:
     def __init__(self, app: "Application"):
