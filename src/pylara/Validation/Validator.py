@@ -1,5 +1,6 @@
 # pylara-framework/src/pylara/Validation/Validator.py
 import re
+from pylara.Http.UploadedFile import UploadedFile
 
 
 class ValidationException(Exception):
@@ -13,10 +14,25 @@ class ValidationException(Exception):
 
 class Validator:
     EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "bmp", "svg", "webp"}
+    IMAGE_MIMES = {
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "image/bmp",
+        "image/svg+xml",
+        "image/webp",
+    }
 
-    def __init__(self, data: dict, rules: dict[str, str | list[str]]):
+    def __init__(
+        self,
+        data: dict,
+        rules: dict[str, str | list[str]],
+        messages: dict[str, str] | None = None,
+    ):
         self.data = data or {}
         self.rules = rules
+        self.messages = messages or {}
         self._errors: dict[str, list[str]] = {}
         self._validated: dict = {}
         self._ran = False
@@ -37,6 +53,21 @@ class Validator:
             self._run()
         return self._errors
 
+    def _is_empty_file(self, value) -> bool:
+        if isinstance(value, UploadedFile):
+            return not value.is_valid()
+        if isinstance(value, list) and value and all(isinstance(v, UploadedFile) for v in value):
+            return not any(v.is_valid() for v in value)
+        return False
+
+    def _is_file_context(self, value, all_rules: list[str]) -> bool:
+        if isinstance(value, UploadedFile):
+            return True
+        if isinstance(value, list) and value and all(isinstance(v, UploadedFile) for v in value):
+            return True
+        file_markers = ("file", "image", "mimes:", "mimetypes:")
+        return any(r == marker or r.startswith(marker) for r in all_rules for marker in file_markers)
+
     def _run(self) -> None:
         self._ran = True
         self._errors = {}
@@ -47,7 +78,7 @@ class Validator:
             value = self.data.get(field)
             is_nullable = "nullable" in rule_list
 
-            if is_nullable and (value is None or value == ""):
+            if is_nullable and (value is None or value == "" or self._is_empty_file(value)):
                 self._validated[field] = value
                 continue
 
@@ -57,7 +88,9 @@ class Validator:
                     continue
                 err = self._check_rule(field, value, rule, rule_list)
                 if err:
-                    self._errors.setdefault(field, []).append(err)
+                    rule_name = rule.split(":", 1)[0] if ":" in rule else rule
+                    custom = self.messages.get(f"{field}.{rule_name}") or self.messages.get(field)
+                    self._errors.setdefault(field, []).append(custom or err)
                     field_failed = True
 
             if not field_failed and field in self.data:
@@ -72,15 +105,52 @@ class Validator:
             rule_name = rule
 
         if rule_name == "required":
-            if value is None or (isinstance(value, str) and value.strip() == "") or value == []:
+            if (
+                value is None
+                or (isinstance(value, str) and value.strip() == "")
+                or value == []
+                or self._is_empty_file(value)
+            ):
                 return f"The {label} field is required."
             return None
 
         # Skip other rules if field is missing/empty and not required
-        if value is None or value == "":
+        if value is None or value == "" or value == [] or self._is_empty_file(value):
             return None
 
-        if rule_name == "string":
+        if rule_name == "file":
+            files = value if isinstance(value, list) else [value]
+            if not files or not all(isinstance(f, UploadedFile) and f.is_valid() for f in files):
+                return f"The {label} field must be a valid file."
+
+        elif rule_name == "image":
+            files = value if isinstance(value, list) else [value]
+            for f in files:
+                if (
+                    not isinstance(f, UploadedFile)
+                    or not f.is_valid()
+                    or f.extension() not in self.IMAGE_EXTENSIONS
+                    or f.mime_type().lower() not in self.IMAGE_MIMES
+                ):
+                    return f"The {label} field must be an image (jpg, jpeg, png, gif, bmp, svg, or webp)."
+
+        elif rule_name == "mimes":
+            allowed = {ext.strip().lower().lstrip(".") for ext in (param or "").split(",") if ext.strip()}
+            files = value if isinstance(value, list) else [value]
+            for f in files:
+                if not isinstance(f, UploadedFile) or not f.is_valid() or f.extension() not in allowed:
+                    allowed_str = ", ".join(sorted(allowed))
+                    return f"The {label} field must be a file of type: {allowed_str}."
+
+        elif rule_name == "mimetypes":
+            allowed_mimes = {m.strip().lower() for m in (param or "").split(",") if m.strip()}
+            files = value if isinstance(value, list) else [value]
+            for f in files:
+                if not isinstance(f, UploadedFile) or not f.is_valid() or f.mime_type().lower() not in allowed_mimes:
+                    allowed_str = ", ".join(sorted(allowed_mimes))
+                    return f"The {label} field must be a file of MIME type: {allowed_str}."
+
+        elif rule_name == "string":
             if not isinstance(value, str):
                 return f"The {label} field must be a string."
 
@@ -98,7 +168,13 @@ class Validator:
 
         elif rule_name == "min":
             limit = int(param)
-            if "integer" in all_rules and isinstance(value, (int, str)):
+            if self._is_file_context(value, all_rules):
+                files = value if isinstance(value, list) else [value]
+                min_bytes = limit * 1024
+                for f in files:
+                    if isinstance(f, UploadedFile) and f.size() < min_bytes:
+                        return f"The {label} field must be at least {limit} kilobytes."
+            elif "integer" in all_rules and isinstance(value, (int, str)):
                 if int(value) < limit:
                     return f"The {label} field must be at least {limit}."
             elif hasattr(value, "__len__") and len(value) < limit:
@@ -106,7 +182,13 @@ class Validator:
 
         elif rule_name == "max":
             limit = int(param)
-            if "integer" in all_rules and isinstance(value, (int, str)):
+            if self._is_file_context(value, all_rules):
+                files = value if isinstance(value, list) else [value]
+                max_bytes = limit * 1024
+                for f in files:
+                    if isinstance(f, UploadedFile) and f.size() > max_bytes:
+                        return f"The {label} field must not be greater than {limit} kilobytes."
+            elif "integer" in all_rules and isinstance(value, (int, str)):
                 if int(value) > limit:
                     return f"The {label} field must not be greater than {limit}."
             elif hasattr(value, "__len__") and len(value) > limit:

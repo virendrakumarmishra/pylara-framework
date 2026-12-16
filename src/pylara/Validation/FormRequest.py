@@ -15,9 +15,14 @@ class FormRequest(Request):
     """Base class for Laravel-style Form Request validation objects."""
 
     def __init__(self, base_request: Request):
-        super().__init__(base_request.environ)
+        Request._current = self
+        self.environ = base_request.environ
+        self.method = base_request.method
+        self.path = base_request.path
         self.query = dict(base_request.query)
         self.headers = dict(base_request.headers)
+        self.cookies = dict(getattr(base_request, "cookies", {}))
+        self.files = dict(getattr(base_request, "files", {}))
         self._body = dict(base_request._body)
         self._validated_data: dict = {}
 
@@ -29,11 +34,15 @@ class FormRequest(Request):
         """Return the validation rules that apply to the request."""
         return {}
 
+    def messages(self) -> dict[str, str]:
+        """Return custom validation error messages."""
+        return {}
+
     def validate_resolved(self) -> None:
         if not self.authorize():
             raise AuthorizationException()
 
-        validator = Validator(self.all(), self.rules())
+        validator = Validator(self.all(), self.rules(), messages=self.messages())
         self._validated_data = validator.validate()
 
     def validated(self, key: str = None, default=None):

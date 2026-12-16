@@ -227,6 +227,36 @@ class Router:
         except AuthorizationException as exc:
             return Response({"message": exc.message}, status=403)
         except ValidationException as exc:
-            return Response({"message": exc.message, "errors": exc.errors}, status=422)
+            return self._handle_validation_exception(request, exc)
 
         return result if isinstance(result, Response) else Response(result)
+
+    def _handle_validation_exception(self, request, exc: ValidationException) -> Response:
+        """Return 422 JSON for API/JSON requests, or flash errors and redirect back for web forms."""
+        is_json_req = (
+            request.path.startswith("/api")
+            or (hasattr(request, "wants_json") and request.wants_json())
+            or (hasattr(request, "is_json") and request.is_json())
+        )
+        if is_json_req:
+            return Response({"message": exc.message, "errors": exc.errors}, status=422)
+
+        from pylara.Http.RedirectResponse import RedirectResponse
+        from pylara.Session.SessionManager import SessionManager
+
+        try:
+            session_mgr = self.app.make(SessionManager)
+            if getattr(session_mgr, "_started", False):
+                session_mgr.flash("errors", exc.errors)
+                excluded = {"_token", "password", "password_confirmation"}
+                raw_input = {
+                    **getattr(request, "query", {}),
+                    **getattr(request, "_body", {}),
+                }
+                old_input = {k: v for k, v in raw_input.items() if k not in excluded}
+                session_mgr.flash("_old_input", old_input)
+        except Exception:
+            pass
+
+        referer = request.header("Referer") if hasattr(request, "header") else None
+        return RedirectResponse(referer or "/")
