@@ -12,6 +12,11 @@ dependencies = [
     "Jinja2>=3.1",
 ]
 
+[project.optional-dependencies]
+mysql = ["pymysql>=1.1"]
+pgsql = ["psycopg[binary]>=3.1"]
+all-db = ["pymysql>=1.1", "psycopg[binary]>=3.1"]
+
 [project.scripts]
 pylara = "pylara.Console.Installer:main"
 

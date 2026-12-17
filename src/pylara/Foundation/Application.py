@@ -232,15 +232,30 @@ class Application:
         """Bind the default database Connection singleton from config/database.py."""
         config_repo = self.make(Config)
         default_conn = config_repo.get("database.default", "sqlite")
-        db_file = config_repo.get(
-            f"database.connections.{default_conn}.database",
-            str(self.base_path("database/database.sqlite")),
-        )
-        db_path = Path(db_file)
-        if not db_path.is_absolute():
-            db_path = self.base_path(str(db_path))
+        raw_conn_config = config_repo.get(f"database.connections.{default_conn}")
 
-        conn = Connection(db_path)
+        if isinstance(raw_conn_config, dict):
+            conn_config = dict(raw_conn_config)
+        else:
+            conn_config = {
+                "driver": "sqlite",
+                "database": str(self.base_path("database/database.sqlite")),
+            }
+
+        driver_name = str(conn_config.get("driver", default_conn)).lower()
+        conn_config.setdefault("driver", driver_name)
+
+        if driver_name == "sqlite":
+            db_file = str(
+                conn_config.get("database") or self.base_path("database/database.sqlite")
+            )
+            if db_file != ":memory:" and not db_file.startswith("file:"):
+                db_path = Path(db_file)
+                if not db_path.is_absolute():
+                    db_path = self.base_path(str(db_path))
+                conn_config["database"] = str(db_path)
+
+        conn = Connection(conn_config)
         self.singleton(Connection, lambda app: conn)
 
 

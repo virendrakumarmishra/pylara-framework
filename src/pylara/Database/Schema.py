@@ -2,12 +2,21 @@
 import importlib.util
 from pathlib import Path
 from typing import Callable
+from pylara.Database.Drivers.SqliteDriver import SqliteGrammar
 
 
 class ColumnDefinition:
-    def __init__(self, name: str, sql_type: str):
+    def __init__(
+        self,
+        name: str,
+        sql_type: str,
+        column_type: str | None = None,
+        length: int | None = None,
+    ):
         self.name = name
         self.sql_type = sql_type
+        self.column_type = column_type
+        self.length = length
         self._nullable = False
         self._unique = False
         self._primary = False
@@ -28,27 +37,9 @@ class ColumnDefinition:
         self._has_default = True
         return self
 
-    def to_sql(self) -> str:
-        parts = [f'"{self.name}"', self.sql_type]
-        if self._primary:
-            parts.append("PRIMARY KEY")
-        if self._autoincrement:
-            parts.append("AUTOINCREMENT")
-        if not self._nullable and not self._primary:
-            parts.append("NOT NULL")
-        if self._unique:
-            parts.append("UNIQUE")
-        if self._has_default:
-            if self._default is None:
-                parts.append("DEFAULT NULL")
-            elif isinstance(self._default, bool):
-                parts.append(f"DEFAULT {1 if self._default else 0}")
-            elif isinstance(self._default, (int, float)):
-                parts.append(f"DEFAULT {self._default}")
-            else:
-                escaped = str(self._default).replace("'", "''")
-                parts.append(f"DEFAULT '{escaped}'")
-        return " ".join(parts)
+    def to_sql(self, grammar=None) -> str:
+        active_grammar = grammar or SqliteGrammar()
+        return active_grammar.compile_column(self)
 
 
 class Blueprint:
@@ -59,54 +50,56 @@ class Blueprint:
         self.dropped_columns: list[str] = []
 
     def id(self, name: str = "id") -> ColumnDefinition:
-        col = ColumnDefinition(name, "INTEGER")
+        col = ColumnDefinition(name, "INTEGER", column_type="id")
         col._primary = True
         col._autoincrement = True
         self.columns.append(col)
         return col
 
     def foreign_id(self, name: str) -> ColumnDefinition:
-        col = ColumnDefinition(name, "INTEGER")
+        col = ColumnDefinition(name, "INTEGER", column_type="foreign_id")
         self.columns.append(col)
         return col
 
     def string(self, name: str, length: int = 255) -> ColumnDefinition:
-        col = ColumnDefinition(name, f"VARCHAR({length})")
+        col = ColumnDefinition(
+            name, f"VARCHAR({length})", column_type="string", length=length
+        )
         self.columns.append(col)
         return col
 
     def text(self, name: str) -> ColumnDefinition:
-        col = ColumnDefinition(name, "TEXT")
+        col = ColumnDefinition(name, "TEXT", column_type="text")
         self.columns.append(col)
         return col
 
     def integer(self, name: str) -> ColumnDefinition:
-        col = ColumnDefinition(name, "INTEGER")
+        col = ColumnDefinition(name, "INTEGER", column_type="integer")
         self.columns.append(col)
         return col
 
     def boolean(self, name: str) -> ColumnDefinition:
-        col = ColumnDefinition(name, "INTEGER")
+        col = ColumnDefinition(name, "INTEGER", column_type="boolean")
         self.columns.append(col)
         return col
 
     def float(self, name: str) -> ColumnDefinition:
-        col = ColumnDefinition(name, "REAL")
+        col = ColumnDefinition(name, "REAL", column_type="float")
         self.columns.append(col)
         return col
 
     def date(self, name: str) -> ColumnDefinition:
-        col = ColumnDefinition(name, "DATE")
+        col = ColumnDefinition(name, "DATE", column_type="date")
         self.columns.append(col)
         return col
 
     def datetime(self, name: str) -> ColumnDefinition:
-        col = ColumnDefinition(name, "DATETIME")
+        col = ColumnDefinition(name, "DATETIME", column_type="datetime")
         self.columns.append(col)
         return col
 
     def json(self, name: str) -> ColumnDefinition:
-        col = ColumnDefinition(name, "TEXT")
+        col = ColumnDefinition(name, "TEXT", column_type="json")
         self.columns.append(col)
         return col
 
@@ -117,17 +110,13 @@ class Blueprint:
     def drop_column(self, *names: str) -> None:
         self.dropped_columns.extend(names)
 
-    def to_sql(self) -> str:
-        cols_sql = ",\n    ".join(col.to_sql() for col in self.columns)
-        return f'CREATE TABLE IF NOT EXISTS "{self.table}" (\n    {cols_sql}\n);'
+    def to_sql(self, grammar=None) -> str:
+        active_grammar = grammar or SqliteGrammar()
+        return active_grammar.compile_create(self)
 
-    def to_alter_statements(self) -> list[str]:
-        statements: list[str] = []
-        for col in self.columns:
-            statements.append(f'ALTER TABLE "{self.table}" ADD COLUMN {col.to_sql()};')
-        for col_name in self.dropped_columns:
-            statements.append(f'ALTER TABLE "{self.table}" DROP COLUMN "{col_name}";')
-        return statements
+    def to_alter_statements(self, grammar=None) -> list[str]:
+        active_grammar = grammar or SqliteGrammar()
+        return active_grammar.compile_alter(self)
 
 
 class Schema:
@@ -147,61 +136,52 @@ class Schema:
         return cls._connection
 
     @classmethod
+    def _grammar(cls):
+        conn = cls._conn()
+        return getattr(conn, "grammar", None) or SqliteGrammar()
+
+    @classmethod
     def create(cls, table: str, callback: Callable[[Blueprint], None]) -> None:
         blueprint = Blueprint(table, mode="create")
         callback(blueprint)
-        cls._conn().execute(blueprint.to_sql())
+        cls._conn().statement(blueprint.to_sql(cls._grammar()))
 
     @classmethod
     def table(cls, table: str, callback: Callable[[Blueprint], None]) -> None:
         blueprint = Blueprint(table, mode="alter")
         callback(blueprint)
-        for sql in blueprint.to_alter_statements():
-            cls._conn().execute(sql)
+        for sql in blueprint.to_alter_statements(cls._grammar()):
+            cls._conn().statement(sql)
 
     @classmethod
     def rename(cls, from_table: str, to_table: str) -> None:
-        cls._conn().execute(f'ALTER TABLE "{from_table}" RENAME TO "{to_table}";')
+        cls._conn().statement(cls._grammar().compile_rename(from_table, to_table))
 
     @classmethod
     def drop(cls, table: str) -> None:
-        cls._conn().execute(f'DROP TABLE "{table}";')
+        cls._conn().statement(cls._grammar().compile_drop(table, if_exists=False))
 
     @classmethod
     def drop_if_exists(cls, table: str) -> None:
-        cls._conn().execute(f'DROP TABLE IF EXISTS "{table}";')
+        cls._conn().statement(cls._grammar().compile_drop(table, if_exists=True))
 
     @classmethod
     def has_table(cls, table: str) -> bool:
-        rows = cls._conn().select(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
-            [table],
-        )
-        return len(rows) > 0
+        conn = cls._conn()
+        driver = getattr(conn, "driver", conn)
+        return cls._grammar().has_table(driver, table)
 
     @classmethod
     def has_column(cls, table: str, column: str) -> bool:
-        if not cls.has_table(table):
-            return False
-        cols = cls._conn().select(f'PRAGMA table_info("{table}")')
-        return any(row["name"] == column for row in cols)
+        conn = cls._conn()
+        driver = getattr(conn, "driver", conn)
+        return cls._grammar().has_column(driver, table, column)
 
     @classmethod
     def drop_all_tables(cls) -> list[str]:
         conn = cls._conn()
-        rows = conn.select(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-        )
-        dropped: list[str] = []
-        conn.execute("PRAGMA foreign_keys = OFF;")
-        try:
-            for row in rows:
-                table_name = row["name"]
-                conn.execute(f'DROP TABLE IF EXISTS "{table_name}";')
-                dropped.append(table_name)
-        finally:
-            conn.execute("PRAGMA foreign_keys = ON;")
-        return dropped
+        driver = getattr(conn, "driver", conn)
+        return cls._grammar().drop_all_tables(driver)
 
 
 class Migrator:
@@ -211,20 +191,19 @@ class Migrator:
         Schema.set_connection(connection)
 
     def ensure_repository(self) -> None:
-        self.connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS migrations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                migration VARCHAR(255) NOT NULL,
-                batch INTEGER NOT NULL DEFAULT 1
-            );
-            """
-        )
-        # Backward compatibility if migrations table was created before 'batch' existed
-        if not Schema.has_column("migrations", "batch"):
-            self.connection.execute(
-                "ALTER TABLE migrations ADD COLUMN batch INTEGER NOT NULL DEFAULT 1;"
-            )
+        Schema.set_connection(self.connection)
+        if not Schema.has_table("migrations"):
+            def build(table: Blueprint):
+                table.id()
+                table.string("migration")
+                table.integer("batch").default(1)
+
+            Schema.create("migrations", build)
+        elif not Schema.has_column("migrations", "batch"):
+            def alter(table: Blueprint):
+                table.integer("batch").default(1)
+
+            Schema.table("migrations", alter)
 
     def _get_migration_files(self) -> list[Path]:
         if not self.migrations_path.exists():
@@ -264,7 +243,7 @@ class Migrator:
             if hasattr(module, "up"):
                 module.up()
 
-            self.connection.execute(
+            self.connection.statement(
                 "INSERT INTO migrations (migration, batch) VALUES (?, ?)",
                 [name, batch],
             )
@@ -302,7 +281,7 @@ class Migrator:
                 if hasattr(module, "down"):
                     module.down()
 
-            self.connection.execute("DELETE FROM migrations WHERE id = ?", [row["id"]])
+            self.connection.statement("DELETE FROM migrations WHERE id = ?", [row["id"]])
             rolled_back.append(name)
 
         return rolled_back
@@ -317,6 +296,7 @@ class Migrator:
 
     def fresh(self) -> list[str]:
         """Drop all tables in the database and re-run all migrations from scratch."""
+        Schema.set_connection(self.connection)
         Schema.drop_all_tables()
         return self.run()
 

@@ -83,11 +83,13 @@ class QueryBuilder:
     def find(self, record_id, primary_key: str = "id"):
         return self.where(primary_key, record_id).first()
 
-    def insert(self, data: dict) -> int:
+    def insert(self, data: dict, returning: str | None = None) -> int | str:
+        """Insert a row and return its generated primary key (pass `returning` for raw non-`id` PKs on Postgres)."""
         columns = ", ".join(data.keys())
         placeholders = ", ".join(["?"] * len(data))
         sql = f"INSERT INTO {self.table} ({columns}) VALUES ({placeholders})"
-        return self.connection.insert(sql, list(data.values()))
+        pk = returning or (self.model_cls.primary_key if self.model_cls else None)
+        return self.connection.insert(sql, list(data.values()), returning=pk)
 
     def update(self, data: dict) -> int:
         set_clause = ", ".join([f"{col} = ?" for col in data.keys()])
