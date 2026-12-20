@@ -15,6 +15,8 @@ from pylara.Validation.FormRequest import FormRequest
 from pylara.Auth.AuthManager import AuthManager
 from pylara.Exceptions.ExceptionHandler import ExceptionHandler
 from pylara.Log.Logger import Logger
+from pylara.Events.Dispatcher import Dispatcher
+from pylara.Queue.QueueManager import QueueManager
 
 
 class ApplicationBuilder:
@@ -45,7 +47,9 @@ class ApplicationBuilder:
 
         # 2. Initialize Logging, Database, Storage, Views, and Auth
         self.app.bootstrap_logging()
+        self.app.bootstrap_events()
         self.app.bootstrap_database()
+        self.app.bootstrap_queue()
         self.app.bootstrap_storage()
         self.app.bootstrap_views()
         self.app.bootstrap_auth()
@@ -173,6 +177,11 @@ class Application:
         logger = Logger(self.base_path("storage/logs/pylara.log"), env_name=env_name)
         self.singleton(Logger, lambda app: logger)
 
+    def bootstrap_events(self) -> None:
+        """Register the Event Dispatcher singleton."""
+        dispatcher = Dispatcher(self)
+        self.singleton(Dispatcher, lambda app: dispatcher)
+
     def bootstrap_storage(self) -> None:
         from pylara.Filesystem.StorageManager import StorageManager
 
@@ -258,6 +267,10 @@ class Application:
         conn = Connection(conn_config)
         self.singleton(Connection, lambda app: conn)
 
+    def bootstrap_queue(self) -> None:
+        """Register the QueueManager singleton."""
+        mgr = QueueManager(self)
+        self.singleton(QueueManager, lambda app: mgr)
 
 class MiddlewareConfig:
     def __init__(self, app: "Application"):

@@ -33,6 +33,9 @@ class Artisan:
             "make:model": lambda: self.make_model(args),
             "make:request": lambda: self.make_request(args),
             "make:middleware": lambda: self.make_middleware(args),
+            "make:job": lambda: self.make_job(args),
+            "queue:table": self.queue_table,
+            "queue:work": lambda: self.queue_work(args),
             "key:generate": self.key_generate,
             "route:list": self.route_list,
         }
@@ -155,6 +158,18 @@ class Artisan:
         self._write_generated_file(f"app/Http/Middleware/{name}.py", content, "Middleware", force=force)
         print()
 
+    def make_job(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:job SendWelcomeEmail [--force]\n")
+            return
+
+        name = args[0].strip()
+        force = "--force" in args[1:]
+        content = self._render_stub("job.stub", {"class_name": name})
+        self._write_generated_file(f"app/Jobs/{name}.py", content, "Job", force=force)
+        print()
+
     def make_migration(self, args: list[str]):
         if not args or args[0].startswith("--"):
             print("\n   ERROR  Not enough arguments (missing: \"name\").")
@@ -231,8 +246,61 @@ class Artisan:
         )
 
     # -------------------------------------------------------------------------
-    # Utility & Database Commands
+    # Utility, Queue & Database Commands
     # -------------------------------------------------------------------------
+
+    def queue_table(self):
+        """Generate a migration for the jobs and failed_jobs tables."""
+        timestamp = datetime.now().strftime("%Y_%m_%d_%H%M%S")
+        filename = f"{timestamp}_create_jobs_tables.py"
+        migrations_dir = self.app.base_path("database/migrations")
+        migrations_dir.mkdir(parents=True, exist_ok=True)
+        target_path = migrations_dir / filename
+
+        content = (
+            "from pylara.Database.Schema import Schema, Blueprint\n\n\n"
+            "def up():\n"
+            "    def build_jobs(table: Blueprint):\n"
+            "        table.id()\n"
+            "        table.string(\"queue\").default(\"default\")\n"
+            "        table.text(\"payload\")\n"
+            "        table.integer(\"attempts\").default(0)\n"
+            "        table.integer(\"reserved_at\").nullable()\n"
+            "        table.integer(\"available_at\")\n"
+            "        table.integer(\"created_at\")\n\n"
+            "    def build_failed_jobs(table: Blueprint):\n"
+            "        table.id()\n"
+            "        table.string(\"connection\")\n"
+            "        table.string(\"queue\")\n"
+            "        table.text(\"payload\")\n"
+            "        table.text(\"exception\")\n"
+            "        table.string(\"failed_at\")\n\n"
+            "    Schema.create(\"jobs\", build_jobs)\n"
+            "    Schema.create(\"failed_jobs\", build_failed_jobs)\n\n\n"
+            "def down():\n"
+            "    Schema.drop_if_exists(\"failed_jobs\")\n"
+            "    Schema.drop_if_exists(\"jobs\")\n"
+        )
+        target_path.write_text(content, encoding="utf-8")
+        print(f"\n   INFO  Migration [database/migrations/{filename}] created successfully.\n")
+
+    def queue_work(self, args: list[str]):
+        """Start processing jobs from the queue."""
+        from pylara.Queue.QueueManager import QueueManager
+        from pylara.Queue.Worker import Worker
+
+        queue_name = "default"
+        sleep_sec = 1.0
+        once = "--once" in args
+
+        for arg in args:
+            if arg.startswith("--queue="):
+                queue_name = arg.split("=", 1)[1].strip()
+            elif arg.startswith("--sleep="):
+                sleep_sec = float(arg.split("=", 1)[1])
+
+        worker = Worker(self.app.make(QueueManager))
+        worker.work(queue=queue_name, sleep=sleep_sec, once=once)
 
     def key_generate(self):
         """Generate a cryptographically secure 32-byte base64 APP_KEY and write it to .env."""
@@ -480,7 +548,10 @@ class Artisan:
         print("  key:generate      Set the application key in .env")
         print("  route:list        List all registered routes")
         print("  make:controller   Create a new controller class")
+        print("  make:job          Create a new job class")
         print("  make:migration    Create a new migration file")
         print("  make:middleware   Create a new middleware class")
         print("  make:model        Create a new Eloquent model class")
         print("  make:request      Create a new form request class")
+        print("  queue:table       Create a migration for the queue jobs tables")
+        print("  queue:work        Start processing jobs on the queue")
