@@ -41,6 +41,10 @@ class Artisan:
             "queue:work": lambda: self.queue_work(args),
             "key:generate": self.key_generate,
             "route:list": self.route_list,
+            "schedule:run": self.schedule_run,
+            "schedule:list": self.schedule_list,
+            "make:test": lambda: self.make_test(args),
+            "test": lambda: self.run_tests(args),
         }
 
         if command in commands:
@@ -501,6 +505,102 @@ class Artisan:
             print(f"  {item['migration']:<52} {status_label}")
         print()
 
+    def _load_schedule(self):
+        from pylara.Console.Scheduling.Schedule import Schedule
+
+        schedule = Schedule(self.app)
+        kernel_path = self.app.base_path("app/Console/Kernel.py")
+        if not kernel_path.exists():
+            return schedule
+
+        spec = importlib.util.spec_from_file_location("app.Console.Kernel", str(kernel_path))
+        if not spec or not spec.loader:
+            return schedule
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        kernel_cls = getattr(module, "Kernel", None)
+        if kernel_cls:
+            kernel = kernel_cls()
+            if hasattr(kernel, "schedule"):
+                kernel.schedule(schedule)
+
+        return schedule
+
+    def schedule_run(self):
+        """Run all scheduled commands that are currently due."""
+        due = self._load_schedule().due_events()
+        if not due:
+            print("\n   INFO  No scheduled commands are ready to run.\n")
+            return
+
+        print()
+        for event in due:
+            print(f"   INFO  Running [{event.description}] ({event.expression})")
+            event.run()
+        print()
+
+    def schedule_list(self):
+        """List all registered scheduled tasks and their cron expressions."""
+        events = self._load_schedule().events()
+        if not events:
+            print("\n   INFO  No scheduled tasks have been defined.\n")
+            return
+
+        print()
+        for event in events:
+            print(f"  {event.expression:<15} {event.description}")
+        print()
+
+    def make_test(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:test HomePageTest [--unit] [--force]\n")
+            return
+
+        name = args[0].strip()
+        flags = set(args[1:])
+        force = "--force" in flags
+        subdir = "Unit" if "--unit" in flags else "Feature"
+
+        # Ensure test directories are importable Python packages
+        for rel in ("tests", f"tests/{subdir}"):
+            pkg_dir = self.app.base_path(rel)
+            pkg_dir.mkdir(parents=True, exist_ok=True)
+            init_file = pkg_dir / "__init__.py"
+            if not init_file.exists():
+                init_file.write_text("", encoding="utf-8")
+
+        content = self._render_stub("test.stub", {"class_name": name})
+        self._write_generated_file(f"tests/{subdir}/{name}.py", content, "Test", force=force)
+        print()
+
+    def run_tests(self, args: list[str]):
+        """Discover and run tests inside tests/ using unittest."""
+        import unittest
+
+        tests_dir = self.app.base_path("tests")
+        if not tests_dir.exists():
+            print("\n   INFO  No [tests/] directory found.\n")
+            return
+
+        # Ensure tests/ and its subdirectories are importable
+        for folder in (tests_dir, *(p for p in tests_dir.rglob("*") if p.is_dir() and p.name != "__pycache__")):
+            init_file = folder / "__init__.py"
+            if not init_file.exists():
+                init_file.write_text("", encoding="utf-8")
+
+        loader = unittest.TestLoader()
+        suite = loader.discover(
+            start_dir=str(tests_dir),
+            pattern="*Test.py",
+            top_level_dir=str(self.app.base_path()),
+        )
+        runner = unittest.TextTestRunner(verbosity=2 if "-v" in args else 1)
+        result = runner.run(suite)
+        if not result.wasSuccessful():
+            sys.exit(1)
+
     # -------------------------------------------------------------------------
     # Development Server & Auto-Reloader
     # -------------------------------------------------------------------------
@@ -625,6 +725,10 @@ class Artisan:
         print("  make:request      Create a new form request class")
         print("  queue:table       Create a migration for the queue jobs tables")
         print("  queue:work        Start processing jobs on the queue")
+        print("  schedule:list     List all scheduled tasks")
+        print("  schedule:run      Run the scheduled commands")
+        print("  make:test         Create a new test class")
+        print("  test              Run the application tests")
 
         if custom_commands is None:
             custom_commands = self._discover_commands()
