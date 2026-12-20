@@ -1,0 +1,9 @@
+from pylara.Database.Seeder import Seeder
+
+
+class {{ class_name }}(Seeder):
+    def run(self) -> None:
+        # Example:
+        # from database.factories.UserFactory import UserFactory
+        # UserFactory.new().count(10).create()
+        pass

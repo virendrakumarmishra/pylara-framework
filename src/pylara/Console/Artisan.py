@@ -28,7 +28,7 @@ class Artisan:
             "migrate:rollback": lambda: self.migrate_rollback(args),
             "migrate:reset": self.migrate_reset,
             "migrate:refresh": lambda: self.migrate_refresh(args),
-            "migrate:fresh": self.migrate_fresh,
+            "migrate:fresh": lambda: self.migrate_fresh(args),
             "migrate:status": self.migrate_status,
             "make:migration": lambda: self.make_migration(args),
             "make:controller": lambda: self.make_controller(args),
@@ -45,6 +45,9 @@ class Artisan:
             "schedule:list": self.schedule_list,
             "make:test": lambda: self.make_test(args),
             "test": lambda: self.run_tests(args),
+            "make:seeder": lambda: self.make_seeder(args),
+            "make:factory": lambda: self.make_factory(args),
+            "db:seed": lambda: self.db_seed(args),
         }
 
         if command in commands:
@@ -482,7 +485,8 @@ class Artisan:
             print("\n   INFO  Nothing to refresh.")
         print()
 
-    def migrate_fresh(self):
+    def migrate_fresh(self, args: list[str] | None = None):
+        args = args or []
         print("\n   INFO  Dropping all tables.")
         ran = self._migrator().fresh()
         if not ran:
@@ -492,6 +496,9 @@ class Artisan:
             for name in ran:
                 print(f"  {name} ............................................ DONE")
             print()
+
+        if "--seed" in args:
+            self.db_seed()
 
     def migrate_status(self):
         items = self._migrator().status()
@@ -600,6 +607,59 @@ class Artisan:
         result = runner.run(suite)
         if not result.wasSuccessful():
             sys.exit(1)
+
+    def make_seeder(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:seeder UserSeeder [--force]\n")
+            return
+
+        name = args[0].strip()
+        force = "--force" in args[1:]
+        content = self._render_stub("seeder.stub", {"class_name": name})
+        self._write_generated_file(f"database/seeders/{name}.py", content, "Seeder", force=force)
+        print()
+
+    def make_factory(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:factory UserFactory [--force]\n")
+            return
+
+        name = args[0].strip()
+        force = "--force" in args[1:]
+        content = self._render_stub("factory.stub", {"class_name": name})
+        self._write_generated_file(f"database/factories/{name}.py", content, "Factory", force=force)
+        print()
+
+    def db_seed(self, args: list[str] | None = None):
+        """Run database seeders from database/seeders/."""
+        args = args or []
+        class_name = "DatabaseSeeder"
+        for arg in args:
+            if arg.startswith("--class="):
+                class_name = arg.split("=", 1)[1].strip()
+
+        seeder_path = self.app.base_path(f"database/seeders/{class_name}.py")
+        if not seeder_path.exists():
+            print(f"\n   ERROR  Seeder [{class_name}] not found at [database/seeders/{class_name}.py].\n")
+            return
+
+        spec = importlib.util.spec_from_file_location(f"database.seeders.{class_name}", str(seeder_path))
+        if not spec or not spec.loader:
+            print(f"\n   ERROR  Could not load seeder [{class_name}].\n")
+            return
+
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        seeder_cls = getattr(module, class_name, None)
+        if seeder_cls is None:
+            print(f"\n   ERROR  Class [{class_name}] not found in [database/seeders/{class_name}.py].\n")
+            return
+
+        print(f"\n   INFO  Seeding database [{class_name}].")
+        seeder_cls(self.app).run()
+        print("   INFO  Database seeding completed successfully.\n")
 
     # -------------------------------------------------------------------------
     # Development Server & Auto-Reloader
@@ -729,6 +789,9 @@ class Artisan:
         print("  schedule:run      Run the scheduled commands")
         print("  make:test         Create a new test class")
         print("  test              Run the application tests")
+        print("  db:seed           Seed the database with records")
+        print("  make:factory      Create a new model factory class")
+        print("  make:seeder       Create a new seeder class")
 
         if custom_commands is None:
             custom_commands = self._discover_commands()
