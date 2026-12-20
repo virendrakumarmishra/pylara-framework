@@ -2,6 +2,8 @@
 import base64
 from datetime import datetime
 from importlib.resources import files
+import importlib.util
+import inspect
 import os
 import re
 import secrets
@@ -34,6 +36,7 @@ class Artisan:
             "make:request": lambda: self.make_request(args),
             "make:middleware": lambda: self.make_middleware(args),
             "make:job": lambda: self.make_job(args),
+            "make:command": lambda: self.make_command(args),
             "queue:table": self.queue_table,
             "queue:work": lambda: self.queue_work(args),
             "key:generate": self.key_generate,
@@ -42,10 +45,21 @@ class Artisan:
 
         if command in commands:
             commands[command]()
-        else:
-            if command not in ("list", "--help", "-h"):
-                print(f"\n   ERROR  Command \"{command}\" is not defined.\n")
-            self.list_commands()
+            return
+
+        custom_commands = self._discover_commands()
+        if command in custom_commands:
+            cmd_instance = custom_commands[command]
+            try:
+                cmd_instance.parse_input(args)
+                cmd_instance.handle()
+            except ValueError as exc:
+                print(f"\n   ERROR  {exc}\n")
+            return
+
+        if command not in ("list", "--help", "-h"):
+            print(f"\n   ERROR  Command \"{command}\" is not defined.\n")
+        self.list_commands(custom_commands)
 
     # -------------------------------------------------------------------------
     # Stub & Scaffolding Generators
@@ -169,6 +183,61 @@ class Artisan:
         content = self._render_stub("job.stub", {"class_name": name})
         self._write_generated_file(f"app/Jobs/{name}.py", content, "Job", force=force)
         print()
+
+    def make_command(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:command SyncUsers [--command=users:sync] [--force]\n")
+            return
+
+        name = args[0].strip()
+        flags = args[1:]
+        force = "--force" in flags
+
+        # Derive default command signature (e.g., SyncUsers -> app:sync-users)
+        snake = re.sub(r"(?<!^)(?=[A-Z])", "-", name).lower()
+        command_name = f"app:{snake}"
+        for flag in flags:
+            if flag.startswith("--command="):
+                command_name = flag.split("=", 1)[1].strip()
+
+        content = self._render_stub(
+            "command.stub",
+            {"class_name": name, "command_name": command_name},
+        )
+        self._write_generated_file(f"app/Console/Commands/{name}.py", content, "Command", force=force)
+        print()
+
+    def _discover_commands(self) -> dict[str, object]:
+        """Auto-discover Command subclasses in app/Console/Commands/."""
+        from pylara.Console.Command import Command
+
+        discovered: dict[str, object] = {}
+        commands_dir = self.app.base_path("app/Console/Commands")
+        if not commands_dir.exists():
+            return discovered
+
+        for file_path in sorted(commands_dir.glob("*.py")):
+            if file_path.name.startswith("_"):
+                continue
+            module_name = f"app.Console.Commands.{file_path.stem}"
+            spec = importlib.util.spec_from_file_location(module_name, str(file_path))
+            if not spec or not spec.loader:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+
+            for _, obj in inspect.getmembers(module, inspect.isclass):
+                if (
+                    issubclass(obj, Command)
+                    and obj is not Command
+                    and obj.__module__ == module_name
+                ):
+                    instance = obj(self.app)
+                    if instance.name:
+                        discovered[instance.name] = instance
+
+        return discovered
 
     def make_migration(self, args: list[str]):
         if not args or args[0].startswith("--"):
@@ -535,7 +604,7 @@ class Artisan:
             except subprocess.TimeoutExpired:
                 process.kill()
 
-    def list_commands(self):
+    def list_commands(self, custom_commands: dict | None = None):
         print("PyLara Framework 0.1.0\n")
         print("Available commands:")
         print("  serve             Serve the application on the Python development server")
@@ -547,6 +616,7 @@ class Artisan:
         print("  migrate:status    Show the status of each migration")
         print("  key:generate      Set the application key in .env")
         print("  route:list        List all registered routes")
+        print("  make:command      Create a new Artisan command class")
         print("  make:controller   Create a new controller class")
         print("  make:job          Create a new job class")
         print("  make:migration    Create a new migration file")
@@ -555,3 +625,11 @@ class Artisan:
         print("  make:request      Create a new form request class")
         print("  queue:table       Create a migration for the queue jobs tables")
         print("  queue:work        Start processing jobs on the queue")
+
+        if custom_commands is None:
+            custom_commands = self._discover_commands()
+        if custom_commands:
+            print("\nCustom commands:")
+            for cmd_name, cmd_instance in sorted(custom_commands.items()):
+                desc = getattr(cmd_instance, "description", "")
+                print(f"  {cmd_name:<18} {desc}")

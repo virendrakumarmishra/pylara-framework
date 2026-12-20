@@ -1,0 +1,10 @@
+from pylara.Console.Command import Command
+
+
+class {{ class_name }}(Command):
+    signature = "{{ command_name }}"
+    description = "Command description"
+
+    def handle(self) -> int:
+        self.info("{{ class_name }} executed successfully.")
+        return 0
