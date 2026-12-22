@@ -48,6 +48,7 @@ class Artisan:
             "make:seeder": lambda: self.make_seeder(args),
             "make:factory": lambda: self.make_factory(args),
             "db:seed": lambda: self.db_seed(args),
+            "make:mail": lambda: self.make_mail(args),
         }
 
         if command in commands:
@@ -320,6 +321,18 @@ class Artisan:
             "    # Reverse the migrations.\n"
             "    pass\n"
         )
+
+    def make_mail(self, args: list[str]):
+        if not args or args[0].startswith("-"):
+            print("\n   ERROR  Not enough arguments (missing: \"name\").")
+            print("  Usage: python artisan make:mail WelcomeMail [--force]\n")
+            return
+
+        name = args[0].strip()
+        force = "--force" in args[1:]
+        content = self._render_stub("mail.stub", {"class_name": name})
+        self._write_generated_file(f"app/Mail/{name}.py", content, "Mailable", force=force)
+        print()
 
     # -------------------------------------------------------------------------
     # Utility, Queue & Database Commands
@@ -792,6 +805,7 @@ class Artisan:
         print("  db:seed           Seed the database with records")
         print("  make:factory      Create a new model factory class")
         print("  make:seeder       Create a new seeder class")
+        print("  make:mail         Create a new mailable class")
 
         if custom_commands is None:
             custom_commands = self._discover_commands()

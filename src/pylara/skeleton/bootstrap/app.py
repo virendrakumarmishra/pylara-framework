@@ -1,6 +1,7 @@
 from pathlib import Path
 from pylara.Foundation.Application import Application
 from app.Http.Middleware.Authenticate import Authenticate
+from app.Providers.AppServiceProvider import AppServiceProvider
 
 BASE_PATH = Path(__file__).resolve().parent.parent
 
@@ -19,3 +20,5 @@ app = (
     )
     .create()
 )
+
+AppServiceProvider(app).boot()

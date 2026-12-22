@@ -45,7 +45,7 @@ def create_project(project_name: str) -> None:
             skeleton_path,
             target_dir,
             dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".venv", "*.sqlite", ".git"),
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.cache", "*.log", ".venv", "*.sqlite", ".git"),
         )
 
     # Ensure empty runtime directories exist (wheels skip empty folders)

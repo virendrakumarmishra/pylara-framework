@@ -1,0 +1,11 @@
+from pylara.Mail.Mailable import Mailable
+
+
+class {{ class_name }}(Mailable):
+    should_queue = False
+
+    def __init__(self):
+        super().__init__()
+
+    def build(self) -> "Mailable":
+        return self.subject("{{ class_name }}").html("<h1>Hello from PyLara!</h1>")

@@ -52,6 +52,7 @@ class ApplicationBuilder:
         self.app.bootstrap_queue()
         self.app.bootstrap_storage()
         self.app.bootstrap_views()
+        self.app.bootstrap_mail()
         self.app.bootstrap_auth()
 
         # 3. Register routes
@@ -271,6 +272,15 @@ class Application:
         """Register the QueueManager singleton."""
         mgr = QueueManager(self)
         self.singleton(QueueManager, lambda app: mgr)
+
+    def bootstrap_mail(self) -> None:
+        """Register the Mailer singleton from config/mail.py."""
+        from pylara.Mail.Mailer import Mailer
+
+        config_repo = self.make(Config)
+        mail_config = dict(config_repo.get("mail", {}) or {})
+        mailer = Mailer(app=self, config=mail_config)
+        self.singleton(Mailer, lambda app: mailer)
 
 class MiddlewareConfig:
     def __init__(self, app: "Application"):
