@@ -1,83 +1,80 @@
 # pylara-framework/src/pylara/Auth/AuthManager.py
-import base64
-import hashlib
-import hmac
-import json
-from pylara.Auth.Hash import Hash
+from pylara.Auth.Guards.SessionGuard import SessionGuard
+from pylara.Auth.Guards.TokenGuard import TokenGuard
 
 
 class AuthManager:
+    """Manages session ('web') and token ('api') authentication guards."""
+
     def __init__(self, app):
         self.app = app
-        self._user = None
+        self._guards: dict = {}
 
-    def attempt(self, credentials: dict, model_cls=None) -> str | None:
-        """Verify email/password against the User model and return a signed token."""
+    def default_guard_name(self) -> str:
         from pylara.Support.helpers import config
 
-        if model_cls is None:
-            model_cls = config("auth.providers.users.model")
+        return str(config("auth.defaults.guard", "web"))
 
-        email = credentials.get("email")
-        password = credentials.get("password")
-        if not email or not password or model_cls is None:
-            return None
+    def guard(self, name: str | None = None):
+        guard_name = name or self.default_guard_name()
+        if guard_name in self._guards:
+            return self._guards[guard_name]
 
-        user = model_cls.where("email", email).first()
-        if not user:
-            return None
+        from pylara.Support.helpers import config
 
-        stored_password = getattr(user, "password", None)
-        if not stored_password or not Hash.check(password, stored_password):
-            return None
+        guard_cfg = config(f"auth.guards.{guard_name}", {}) or {}
+        driver = guard_cfg.get("driver", "session" if guard_name == "web" else "token")
+        provider_name = guard_cfg.get("provider", "users")
+        provider_model = config(f"auth.providers.{provider_name}.model")
 
-        self._user = user
-        return self.create_token(user)
+        if driver == "session":
+            instance = SessionGuard(self.app, provider_model=provider_model)
+        elif driver == "token":
+            instance = TokenGuard(self.app, provider_model=provider_model)
+        else:
+            raise ValueError(f"Unsupported auth guard driver [{driver}].")
 
-    def create_token(self, user) -> str:
-        """Generate an HMAC-SHA256 signed token bound to APP_KEY."""
-        from pylara.Support.helpers import env
+        self._guards[guard_name] = instance
+        return instance
 
-        secret = str(env("APP_KEY", "pylara-fallback-secret")).encode("utf-8")
-        payload = json.dumps({"sub": user.id}).encode("utf-8")
-        b64_payload = base64.urlsafe_b64encode(payload).decode("ascii")
-        sig = hmac.new(secret, b64_payload.encode("ascii"), hashlib.sha256).hexdigest()
-        return f"{b64_payload}.{sig}"
+    def clear_request_state(self) -> None:
+        for g in self._guards.values():
+            if hasattr(g, "clear_cache"):
+                g.clear_cache()
+
+    def attempt(self, credentials: dict, model_cls=None):
+        return self.guard().attempt(credentials, model_cls=model_cls)
+
+    def create_token(self, user, expires_in: int | None = None) -> str:
+        return self.guard("api").create_token(user, expires_in=expires_in)
 
     def user_from_token(self, token: str, model_cls=None):
-        """Validate a bearer token and resolve the authenticated user model."""
-        from pylara.Support.helpers import config, env
+        return self.guard("api").user_from_token(token, model_cls=model_cls)
 
-        if not token or "." not in token:
-            return None
+    def login(self, user) -> None:
+        self.guard().login(user)
 
-        if token.startswith("Bearer "):
-            token = token[7:].strip()
+    def login_by_id(self, user_id, model_cls=None):
+        return self.guard().login_by_id(user_id, model_cls=model_cls)
 
-        try:
-            b64_payload, sig = token.split(".", 1)
-            secret = str(env("APP_KEY", "pylara-fallback-secret")).encode("utf-8")
-            expected_sig = hmac.new(secret, b64_payload.encode("ascii"), hashlib.sha256).hexdigest()
-            if not hmac.compare_digest(sig, expected_sig):
-                return None
-
-            payload = json.loads(base64.urlsafe_b64decode(b64_payload.encode("ascii")))
-            if model_cls is None:
-                model_cls = config("auth.providers.users.model")
-            self._user = model_cls.find(payload.get("sub"))
-            return self._user
-        except Exception:
-            return None
+    def logout(self) -> None:
+        self.guard().logout()
 
     def user(self):
-        return self._user
+        return self.guard().user()
+
+    def id(self):
+        return self.guard().id()
 
     def check(self) -> bool:
-        return self._user is not None
+        return self.guard().check()
+
+    def guest(self) -> bool:
+        return self.guard().guest()
 
 
 class Auth:
-    """Static facade-style helper for Auth.attempt() and Auth.user()."""
+    """Backward-compatible static facade helper for Auth."""
 
     @staticmethod
     def _manager() -> AuthManager:
@@ -86,17 +83,45 @@ class Auth:
         return app(AuthManager)
 
     @classmethod
-    def attempt(cls, credentials: dict, model_cls=None) -> str | None:
+    def guard(cls, name: str | None = None):
+        return cls._manager().guard(name)
+
+    @classmethod
+    def attempt(cls, credentials: dict, model_cls=None):
         return cls._manager().attempt(credentials, model_cls=model_cls)
+
+    @classmethod
+    def create_token(cls, user, expires_in: int | None = None) -> str:
+        return cls._manager().create_token(user, expires_in=expires_in)
+
+    @classmethod
+    def user_from_token(cls, token: str, model_cls=None):
+        return cls._manager().user_from_token(token, model_cls=model_cls)
+
+    @classmethod
+    def login(cls, user) -> None:
+        cls._manager().login(user)
+
+    @classmethod
+    def login_by_id(cls, user_id, model_cls=None):
+        return cls._manager().login_by_id(user_id, model_cls=model_cls)
+
+    @classmethod
+    def logout(cls) -> None:
+        cls._manager().logout()
 
     @classmethod
     def user(cls):
         return cls._manager().user()
 
     @classmethod
+    def id(cls):
+        return cls._manager().id()
+
+    @classmethod
     def check(cls) -> bool:
         return cls._manager().check()
 
     @classmethod
-    def user_from_token(cls, token: str):
-        return cls._manager().user_from_token(token)
+    def guest(cls) -> bool:
+        return cls._manager().guest()

@@ -39,3 +39,12 @@ class Hash:
             return hmac.compare_digest(computed_hash, stored_hash)
         except (ValueError, TypeError):
             return False
+
+    @classmethod
+    def needs_rehash(cls, hashed_value: str) -> bool:
+        """Return True if the hash was created with an older algorithm or iteration count."""
+        try:
+            algorithm, iterations_str, _, _ = hashed_value.split("$", 3)
+            return algorithm != cls.ALGORITHM or int(iterations_str) != cls.ITERATIONS
+        except (ValueError, TypeError):
+            return True

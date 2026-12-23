@@ -147,7 +147,12 @@ class Application:
         for name, param in sig.parameters.items():
             if name == "self":
                 continue
-            if param.annotation is not inspect.Parameter.empty:
+            if (
+                param.annotation is not inspect.Parameter.empty
+                and inspect.isclass(param.annotation)
+                and param.annotation
+                not in (str, int, float, bool, bytes, dict, list, set, tuple)
+            ):
                 kwargs[name] = self.make(param.annotation)
         return cls(**kwargs)
 
@@ -190,7 +195,11 @@ class Application:
         self.singleton(StorageManager, lambda app: mgr)
 
     def bootstrap_auth(self) -> None:
+        from pylara.Auth.Access.Gate import Gate
+
         self.singleton(AuthManager, lambda app: AuthManager(app))
+        gate = Gate(self)
+        self.singleton(Gate, lambda app: gate)
 
     def handle_request(self, request: Request):
         from pylara.Session.SessionManager import SessionManager
@@ -201,6 +210,8 @@ class Application:
             SessionManager,
             SessionManager(self.base_path("storage/framework/sessions")),
         )
+        if AuthManager in self._singletons:
+            self._singletons[AuthManager].clear_request_state()
 
         # Serve public uploaded files at /storage/<path>
         if request.method == "GET" and request.path.startswith("/storage/"):
