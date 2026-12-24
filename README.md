@@ -49,6 +49,8 @@ Database Cache: Set CACHE_STORE=database and run python artisan migrate to creat
 
 Clear Cache: Run python artisan cache:clear to clear entries from the configured default cache store.
 
+Sessions: Set `SESSION_DRIVER=file` or `SESSION_DRIVER=database` and configure `SESSION_LIFETIME=120` in minutes (the default). Optionally set `SESSION_TABLE=sessions` to change the database table name. Session lifetime is an idle timeout renewed on each request, and the browser cookie uses the same lifetime. Database sessions use the `sessions` table created by `python artisan migrate`. Run `python artisan session:prune` periodically to remove expired sessions from the configured backend.
+
 Generate Models, Migrations & Controllers: Run python artisan make:model Post -mcr to create a model, database migration, and RESTful resource controller in one step.
 
 Create Individual Components:

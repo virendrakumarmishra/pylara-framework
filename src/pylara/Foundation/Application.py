@@ -207,10 +207,7 @@ class Application:
         from pylara.Support.Facades.Storage import Storage
 
         self.instance(Request, request)
-        self.instance(
-            SessionManager,
-            SessionManager(self.base_path("storage/framework/sessions")),
-        )
+        self.instance(SessionManager, self.make_session_manager())
         if AuthManager in self._singletons:
             self._singletons[AuthManager].clear_request_state()
 
@@ -233,6 +230,18 @@ class Application:
             handler = self.make(ExceptionHandler)
             handler.report(exc)
             return handler.render(request, exc)
+
+    def make_session_manager(self):
+        from pylara.Session.SessionManager import SessionManager
+
+        config = self.make(Config)
+        return SessionManager(
+            storage_path=self.base_path("storage/framework/sessions"),
+            driver=str(config.get("session.driver", "file")).lower(),
+            lifetime_minutes=config.get("session.lifetime", 120),
+            connection=self.make(Connection),
+            table=config.get("session.table", "sessions"),
+        )
 
     def __call__(self, environ, start_response):
         request = Request(environ)

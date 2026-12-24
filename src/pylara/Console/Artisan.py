@@ -40,6 +40,7 @@ class Artisan:
             "queue:table": self.queue_table,
             "queue:work": lambda: self.queue_work(args),
             "cache:clear": self.cache_clear,
+            "session:prune": self.session_prune,
             "key:generate": self.key_generate,
             "route:list": self.route_list,
             "schedule:run": self.schedule_run,
@@ -400,6 +401,10 @@ class Artisan:
         store_name = self.app.make(CacheManager).default_store_name()
         count = Cache.clear()
         print(f"\n   INFO  Cleared {count} entries from cache store [{store_name}].\n")
+
+    def session_prune(self):
+        count = self.app.make_session_manager().prune_expired()
+        print(f"\n   INFO  Pruned {count} expired sessions.\n")
 
     def key_generate(self):
         """Generate a cryptographically secure 32-byte base64 APP_KEY and write it to .env."""
@@ -800,6 +805,7 @@ class Artisan:
         print("  key:generate      Set the application key in .env")
         print("  route:list        List all registered routes")
         print("  cache:clear       Clear the default cache store")
+        print("  session:prune     Remove expired sessions")
         print("  make:command      Create a new Artisan command class")
         print("  make:controller   Create a new controller class")
         print("  make:job          Create a new job class")

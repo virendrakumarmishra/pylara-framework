@@ -20,7 +20,11 @@ class StartSession:
             response = Response(response)
 
         session_mgr.save()
-        response.set_cookie(SessionManager.COOKIE_NAME, session_mgr.id)
+        response.set_cookie(
+            SessionManager.COOKIE_NAME,
+            session_mgr.id,
+            max_age=session_mgr.lifetime_seconds,
+        )
         return response
 
 

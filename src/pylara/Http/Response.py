@@ -40,8 +40,13 @@ class Response:
         path: str = "/",
         http_only: bool = True,
         same_site: str = "Lax",
+        max_age: int | None = None,
     ) -> "Response":
         parts = [f"{name}={value}", f"Path={path}", f"SameSite={same_site}"]
+        if max_age is not None:
+            if isinstance(max_age, bool) or not isinstance(max_age, int) or max_age < 0:
+                raise ValueError("Cookie max_age must be a non-negative integer.")
+            parts.append(f"Max-Age={max_age}")
         if http_only:
             parts.append("HttpOnly")
         self._cookies.append("; ".join(parts))
