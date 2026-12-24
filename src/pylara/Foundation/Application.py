@@ -45,10 +45,11 @@ class ApplicationBuilder:
         # 1. Load .env and config/ files before loading routes
         self.app.bootstrap_configuration()
 
-        # 2. Initialize Logging, Database, Storage, Views, and Auth
+        # 2. Initialize Logging, Database, Cache, Queue, Storage, Views, Mail, and Auth
         self.app.bootstrap_logging()
         self.app.bootstrap_events()
         self.app.bootstrap_database()
+        self.app.bootstrap_cache()
         self.app.bootstrap_queue()
         self.app.bootstrap_storage()
         self.app.bootstrap_views()
@@ -278,6 +279,13 @@ class Application:
 
         conn = Connection(conn_config)
         self.singleton(Connection, lambda app: conn)
+
+    def bootstrap_cache(self) -> None:
+        """Register the cache manager after configuration and database setup."""
+        from pylara.Cache.CacheManager import CacheManager
+
+        manager = CacheManager(self)
+        self.singleton(CacheManager, lambda app: manager)
 
     def bootstrap_queue(self) -> None:
         """Register the QueueManager singleton."""

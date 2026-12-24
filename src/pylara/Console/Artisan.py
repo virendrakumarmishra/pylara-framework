@@ -39,6 +39,7 @@ class Artisan:
             "make:command": lambda: self.make_command(args),
             "queue:table": self.queue_table,
             "queue:work": lambda: self.queue_work(args),
+            "cache:clear": self.cache_clear,
             "key:generate": self.key_generate,
             "route:list": self.route_list,
             "schedule:run": self.schedule_run,
@@ -390,6 +391,15 @@ class Artisan:
 
         worker = Worker(self.app.make(QueueManager))
         worker.work(queue=queue_name, sleep=sleep_sec, once=once)
+
+    def cache_clear(self):
+        """Clear entries from the default cache store."""
+        from pylara.Cache.CacheManager import CacheManager
+        from pylara.Support.Facades.Cache import Cache
+
+        store_name = self.app.make(CacheManager).default_store_name()
+        count = Cache.clear()
+        print(f"\n   INFO  Cleared {count} entries from cache store [{store_name}].\n")
 
     def key_generate(self):
         """Generate a cryptographically secure 32-byte base64 APP_KEY and write it to .env."""
@@ -789,6 +799,7 @@ class Artisan:
         print("  migrate:status    Show the status of each migration")
         print("  key:generate      Set the application key in .env")
         print("  route:list        List all registered routes")
+        print("  cache:clear       Clear the default cache store")
         print("  make:command      Create a new Artisan command class")
         print("  make:controller   Create a new controller class")
         print("  make:job          Create a new job class")

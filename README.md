@@ -43,6 +43,12 @@ Run python artisan serve and open http://127.0.0.1:8000 in your browser. The ser
 
 Configure Environment Settings: Update application name, debug mode, and database settings in .env and config/*.py.
 
+Cache: Select the default store with CACHE_STORE=array, file, or database. Use `from pylara.Support.Facades.Cache import Cache`, then `Cache.put("report:42", result, ttl=300)` or `Cache.remember("report:42", 300, build_report)`. Values must be JSON-serializable. TTL values are seconds; omit TTL to keep a value until it is forgotten or the store is cleared. The array store is process-local, while the file store persists across restarts.
+
+Database Cache: Set CACHE_STORE=database and run python artisan migrate to create the cache_entries table.
+
+Clear Cache: Run python artisan cache:clear to clear entries from the configured default cache store.
+
 Generate Models, Migrations & Controllers: Run python artisan make:model Post -mcr to create a model, database migration, and RESTful resource controller in one step.
 
 Create Individual Components:
