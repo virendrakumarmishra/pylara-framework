@@ -10,6 +10,29 @@ class AuthManager:
         self.app = app
         self._guards: dict = {}
 
+    def validate_configuration(self) -> None:
+        from pylara.Support.helpers import config
+
+        guards = config("auth.guards", {})
+        if guards is None:
+            guards = {}
+        if not isinstance(guards, dict):
+            raise TypeError("auth.guards must be a mapping of guard names to settings.")
+
+        for guard_name, guard_config in guards.items():
+            if not isinstance(guard_config, dict):
+                raise TypeError(f"Auth guard [{guard_name}] configuration must be a mapping.")
+            driver = guard_config.get(
+                "driver",
+                "session" if guard_name == "web" else "token",
+            )
+            if driver == "token":
+                TokenGuard.validate_secret()
+
+        default_guard = config("auth.defaults.guard", "web")
+        if default_guard not in guards and default_guard != "web":
+            TokenGuard.validate_secret()
+
     def default_guard_name(self) -> str:
         from pylara.Support.helpers import config
 

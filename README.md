@@ -43,6 +43,8 @@ Run python artisan serve and open http://127.0.0.1:8000 in your browser. The ser
 
 Configure Environment Settings: Update application name, debug mode, and database settings in .env and config/*.py.
 
+Token Authentication: Applications with a token guard must have an `APP_KEY` containing at least 32 bytes of key material. New applications generate this key during installation; for an existing app use `python artisan key:generate`. Startup fails if a configured token guard has a missing, blank, malformed, or weak key. Keep the same key across replicas; rotating it invalidates existing tokens. Session-only applications with no token guard do not require `APP_KEY` for authentication.
+
 Cache: Select the default store with CACHE_STORE=array, file, or database. Use `from pylara.Support.Facades.Cache import Cache`, then `Cache.put("report:42", result, ttl=300)` or `Cache.remember("report:42", 300, build_report)`. Values must be JSON-serializable. TTL values are seconds; omit TTL to keep a value until it is forgotten or the store is cleared. The array store is process-local, while the file store persists across restarts.
 
 Database Cache: Set CACHE_STORE=database and run python artisan migrate to create the cache_entries table.

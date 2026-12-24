@@ -408,14 +408,19 @@ class Artisan:
 
     def key_generate(self):
         """Generate a cryptographically secure 32-byte base64 APP_KEY and write it to .env."""
+        self.generate_app_key(self.app.base_path(".env"))
+
+    @staticmethod
+    def generate_app_key(env_path: Path):
+        """Generate or replace APP_KEY without bootstrapping the application."""
         key = "base64:" + base64.b64encode(secrets.token_bytes(32)).decode("ascii")
-        env_path = self.app.base_path(".env")
 
         if not env_path.exists():
-            example_path = self.app.base_path(".env.example")
+            example_path = env_path.with_name(".env.example")
             if example_path.exists():
                 env_path.write_text(example_path.read_text(encoding="utf-8"), encoding="utf-8")
             else:
+                env_path.parent.mkdir(parents=True, exist_ok=True)
                 env_path.write_text(f"APP_KEY={key}\n", encoding="utf-8")
                 print(f"\n   INFO  Application key [{key}] set successfully.\n")
                 return

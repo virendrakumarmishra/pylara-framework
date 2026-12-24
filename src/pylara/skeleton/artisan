@@ -6,8 +6,12 @@ BASE_PATH = Path(__file__).resolve().parent
 if str(BASE_PATH) not in sys.path:
     sys.path.insert(0, str(BASE_PATH))
 
-from bootstrap.app import app  # noqa: E402
-from pylara.Console.Artisan import Artisan  # noqa: E402
-
 if __name__ == "__main__":
-    Artisan(app).handle(sys.argv)
+    from pylara.Console.Artisan import Artisan  # noqa: E402
+
+    if len(sys.argv) > 1 and sys.argv[1] == "key:generate":
+        Artisan.generate_app_key(BASE_PATH / ".env")
+    else:
+        from bootstrap.app import app  # noqa: E402
+
+        Artisan(app).handle(sys.argv)

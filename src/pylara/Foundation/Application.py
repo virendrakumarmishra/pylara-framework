@@ -198,7 +198,9 @@ class Application:
     def bootstrap_auth(self) -> None:
         from pylara.Auth.Access.Gate import Gate
 
-        self.singleton(AuthManager, lambda app: AuthManager(app))
+        auth_manager = AuthManager(self)
+        auth_manager.validate_configuration()
+        self.singleton(AuthManager, lambda app: auth_manager)
         gate = Gate(self)
         self.singleton(Gate, lambda app: gate)
 
