@@ -1,26 +1,36 @@
 # pyvlara-framework/src/pyvlara/Support/helpers.py
 from pathlib import Path
+from contextvars import ContextVar
 from pyvlara.Support.Env import Env
 from pyvlara.Support.Config import Config
 from pyvlara.Routing.Router import Router
 from pyvlara.View.ViewEngine import ViewEngine
 
-_current_app = None
+_current_app: ContextVar[object | None] = ContextVar(
+    "pyvlara_current_application",
+    default=None,
+)
 
 
-def set_current_app(application) -> None:
+def set_current_app(application, only_if_unset: bool = False):
     """Bind the active Application instance for global helper access."""
-    global _current_app
-    _current_app = application
+    if only_if_unset and _current_app.get() is not None:
+        return _current_app.set(_current_app.get())
+    return _current_app.set(application)
+
+
+def reset_current_app(token) -> None:
+    _current_app.reset(token)
 
 
 def app(abstract=None):
     """Resolve a service from the container or return the Application instance."""
-    if _current_app is None:
+    application = _current_app.get()
+    if application is None:
         raise RuntimeError("Application has not been booted yet.")
     if abstract is None:
-        return _current_app
-    return _current_app.make(abstract)
+        return application
+    return application.make(abstract)
 
 
 def base_path(sub: str = "") -> Path:

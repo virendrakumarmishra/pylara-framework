@@ -86,7 +86,7 @@ class Application:
         self._bindings = {}
         self._singletons = {}
 
-        set_current_app(self)
+        set_current_app(self, only_if_unset=True)
         self.singleton(Application, lambda app: app)
         self.singleton(ExceptionHandler, lambda app: ExceptionHandler(app))
 
@@ -133,19 +133,19 @@ class Application:
         from pyvlara.Session.SessionManager import SessionManager
 
         if abstract is Request:
-            request = get_current_request()
+            request = get_current_request(self)
             if request is not None:
                 return request
         if abstract is SessionManager:
-            session = get_current_session()
+            session = get_current_session(self)
             if session is not None:
                 return session
         if abstract is AuthManager:
-            auth_manager = get_current_auth_manager()
+            auth_manager = get_current_auth_manager(self)
             if auth_manager is not None:
                 return auth_manager
             auth_manager = AuthManager(self)
-            set_current_auth_manager(auth_manager)
+            set_current_auth_manager(self, auth_manager)
             return auth_manager
 
         if abstract in self._singletons:
@@ -232,9 +232,11 @@ class Application:
         from pyvlara.Session.SessionManager import SessionManager
         from pyvlara.Support.Facades.Storage import Storage
         from pyvlara.Foundation.RequestContext import set_request_context, reset_request_context
+        from pyvlara.Support.helpers import set_current_app, reset_current_app
 
         session = self.make_session_manager()
-        tokens = set_request_context(request, session)
+        app_token = set_current_app(self)
+        request_token = set_request_context(self, request, session)
         try:
             # Serve public uploaded files at /storage/<path>
             if request.method == "GET" and request.path.startswith("/storage/"):
@@ -256,7 +258,8 @@ class Application:
                 handler.report(exc)
                 return handler.render(request, exc)
         finally:
-            reset_request_context(tokens)
+            reset_request_context(request_token)
+            reset_current_app(app_token)
 
     def make_session_manager(self):
         from pyvlara.Session.SessionManager import SessionManager
