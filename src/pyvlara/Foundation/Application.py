@@ -42,33 +42,38 @@ class ApplicationBuilder:
         return self
 
     def create(self) -> "Application":
-        # 1. Load .env and config/ files before loading routes
-        self.app.bootstrap_configuration()
+        app_tokens = set_current_app(self.app)
+        try:
+            # 1. Load .env and config/ files before loading routes
+            self.app.bootstrap_configuration()
 
-        # 2. Initialize Logging, Database, Cache, Queue, Storage, Views, Mail, and Auth
-        self.app.bootstrap_logging()
-        self.app.bootstrap_events()
-        self.app.bootstrap_database()
-        self.app.bootstrap_cache()
-        self.app.bootstrap_queue()
-        self.app.bootstrap_storage()
-        self.app.bootstrap_views()
-        self.app.bootstrap_mail()
-        self.app.bootstrap_auth()
+            # 2. Initialize Logging, Database, Cache, Queue, Storage, Views, Mail, and Auth
+            self.app.bootstrap_logging()
+            self.app.bootstrap_events()
+            self.app.bootstrap_database()
+            self.app.bootstrap_cache()
+            self.app.bootstrap_queue()
+            self.app.bootstrap_storage()
+            self.app.bootstrap_views()
+            self.app.bootstrap_mail()
+            self.app.bootstrap_auth()
 
-        # 3. Register routes
-        router = self.app.make(Router)
+            # 3. Register routes
+            router = self.app.make(Router)
 
-        if self._routing.get("health"):
-            router.get(self._routing["health"], lambda: {"status": "ok"})
+            if self._routing.get("health"):
+                router.get(self._routing["health"], lambda: {"status": "ok"})
 
-        if self._routing.get("web"):
-            self._load_routes_file(Path(self._routing["web"]), router)
+            if self._routing.get("web"):
+                self._load_routes_file(Path(self._routing["web"]), router)
 
-        if self._routing.get("api"):
-            router.group("/api", lambda r: self._load_routes_file(Path(self._routing["api"]), r))
+            if self._routing.get("api"):
+                router.group("/api", lambda r: self._load_routes_file(Path(self._routing["api"]), r))
 
-        return self.app
+            return self.app
+        finally:
+            from pyvlara.Support.helpers import reset_current_app
+            reset_current_app(app_tokens)
 
     def _load_routes_file(self, path: Path, router: Router):
         if not path.exists() or path.stat().st_size == 0:
@@ -98,7 +103,8 @@ class Application:
 
     def bootstrap_configuration(self) -> None:
         """Load environment variables from .env and load all config/*.py files."""
-        Env.load(self.base_path(".env"))
+        Env.load(self.base_path(".env"), app=self)
+        Env.activate(self)
         config_repo = self.make(Config)
         config_repo.load_directory(self.base_path("config"))
 

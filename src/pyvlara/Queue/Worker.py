@@ -19,7 +19,11 @@ class Worker:
             return False
 
         job = None
+        app_tokens = None
         try:
+            from pyvlara.Support.helpers import set_current_app, reset_current_app
+
+            app_tokens = set_current_app(self.queue_manager.app)
             job = Job.deserialize(record["payload"])
             job.handle()
             driver.delete(record["id"])
@@ -34,6 +38,10 @@ class Worker:
                 driver.fail(record, exc)
             else:
                 driver.release(record["id"], delay_seconds=backoff)
+        finally:
+            if app_tokens is not None:
+                from pyvlara.Support.helpers import reset_current_app
+                reset_current_app(app_tokens)
 
         return True
 

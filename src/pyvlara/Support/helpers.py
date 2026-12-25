@@ -14,13 +14,22 @@ _current_app: ContextVar[object | None] = ContextVar(
 
 def set_current_app(application, only_if_unset: bool = False):
     """Bind the active Application instance for global helper access."""
+    from pyvlara.Support.Env import Env
+
     if only_if_unset and _current_app.get() is not None:
-        return _current_app.set(_current_app.get())
-    return _current_app.set(application)
+        app_token = _current_app.set(_current_app.get())
+        env_token = Env.activate(_current_app.get())
+        return app_token, env_token
+    app_token = _current_app.set(application)
+    env_token = Env.activate(application)
+    return app_token, env_token
 
+def reset_current_app(tokens) -> None:
+    from pyvlara.Support.Env import Env
 
-def reset_current_app(token) -> None:
-    _current_app.reset(token)
+    app_token, env_token = tokens
+    Env.reset_active(env_token)
+    _current_app.reset(app_token)
 
 
 def app(abstract=None):

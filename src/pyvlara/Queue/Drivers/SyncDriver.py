@@ -8,11 +8,27 @@ class SyncDriver:
         self.app = app
 
     def push(self, job: Job, queue: str = "default") -> int:
-        job.handle()
+        if self.app is not None:
+            from pyvlara.Support.helpers import set_current_app, reset_current_app
+            app_tokens = set_current_app(self.app)
+            try:
+                job.handle()
+            finally:
+                reset_current_app(app_tokens)
+        else:
+            job.handle()
         return 0
 
     def later(self, delay_seconds: int, job: Job, queue: str = "default") -> int:
-        job.handle()
+        if self.app is not None:
+            from pyvlara.Support.helpers import set_current_app, reset_current_app
+            app_tokens = set_current_app(self.app)
+            try:
+                job.handle()
+            finally:
+                reset_current_app(app_tokens)
+        else:
+            job.handle()
         return 0
 
     def pop(self, queue: str = "default"):

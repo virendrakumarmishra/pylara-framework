@@ -69,8 +69,7 @@ class SessionGuard:
     def logout(self) -> None:
         try:
             sess = self._session()
-            sess.forget(self.SESSION_KEY)
-            sess.regenerate_token()
+            sess.invalidate()
         except Exception:
             pass
         self._user = None

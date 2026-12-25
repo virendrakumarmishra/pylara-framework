@@ -13,6 +13,11 @@ class TokenGuard:
 
     def __init__(self, app, provider_model=None):
         self.app = app
+        self._audience = (
+            str(app.base_path()).replace("\\", "/").rstrip("/")
+            if app is not None
+            else "pyvlara:anonymous"
+        )
         self._provider_model = provider_model
         self._user = None
         self._resolved = False
@@ -48,7 +53,7 @@ class TokenGuard:
         return self.validate_secret()
 
     def create_token(self, user, expires_in: int | None = None) -> str:
-        data = {"sub": user.id}
+        data = {"sub": user.id, "aud": self._audience}
         if expires_in is not None:
             data["exp"] = int(time.time()) + int(expires_in)
         payload = json.dumps(data).encode("utf-8")
@@ -93,6 +98,9 @@ class TokenGuard:
             return None
 
         if not isinstance(payload, dict):
+            return None
+
+        if payload.get("aud") != self._audience:
             return None
 
         exp = payload.get("exp")
