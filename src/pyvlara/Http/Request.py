@@ -7,10 +7,7 @@ from pyvlara.Http.UploadedFile import UploadedFile
 
 
 class Request:
-    _current: "Request | None" = None
-
     def __init__(self, environ: dict):
-        Request._current = self
         self.environ = environ
         self.method = environ.get("REQUEST_METHOD", "GET").upper()
         self.path = environ.get("PATH_INFO", "/")

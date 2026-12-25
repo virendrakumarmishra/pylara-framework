@@ -15,7 +15,6 @@ class FormRequest(Request):
     """Base class for Laravel-style Form Request validation objects."""
 
     def __init__(self, base_request: Request):
-        Request._current = self
         self.environ = base_request.environ
         self.method = base_request.method
         self.path = base_request.path

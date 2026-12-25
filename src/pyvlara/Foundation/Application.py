@@ -124,6 +124,30 @@ class Application:
         return instance
 
     def make(self, abstract):
+        from pyvlara.Foundation.RequestContext import (
+            get_current_request,
+            get_current_session,
+            get_current_auth_manager,
+            set_current_auth_manager,
+        )
+        from pyvlara.Session.SessionManager import SessionManager
+
+        if abstract is Request:
+            request = get_current_request()
+            if request is not None:
+                return request
+        if abstract is SessionManager:
+            session = get_current_session()
+            if session is not None:
+                return session
+        if abstract is AuthManager:
+            auth_manager = get_current_auth_manager()
+            if auth_manager is not None:
+                return auth_manager
+            auth_manager = AuthManager(self)
+            set_current_auth_manager(auth_manager)
+            return auth_manager
+
         if abstract in self._singletons:
             return self._singletons[abstract]
 
@@ -207,31 +231,32 @@ class Application:
     def handle_request(self, request: Request):
         from pyvlara.Session.SessionManager import SessionManager
         from pyvlara.Support.Facades.Storage import Storage
+        from pyvlara.Foundation.RequestContext import set_request_context, reset_request_context
 
-        self.instance(Request, request)
-        self.instance(SessionManager, self.make_session_manager())
-        if AuthManager in self._singletons:
-            self._singletons[AuthManager].clear_request_state()
-
-        # Serve public uploaded files at /storage/<path>
-        if request.method == "GET" and request.path.startswith("/storage/"):
-            rel_path = request.path[len("/storage/"):]
-            if rel_path and Storage.exists(rel_path, disk="public"):
-                file_bytes = Storage.get(rel_path, binary=True, disk="public")
-                mime, _ = mimetypes.guess_type(rel_path)
-                return Response(
-                    file_bytes,
-                    status=200,
-                    headers={"Content-Type": mime or "application/octet-stream"},
-                )
-
-        router = self.make(Router)
+        session = self.make_session_manager()
+        tokens = set_request_context(request, session)
         try:
-            return router.dispatch(request)
-        except Exception as exc:
-            handler = self.make(ExceptionHandler)
-            handler.report(exc)
-            return handler.render(request, exc)
+            # Serve public uploaded files at /storage/<path>
+            if request.method == "GET" and request.path.startswith("/storage/"):
+                rel_path = request.path[len("/storage/"):]
+                if rel_path and Storage.exists(rel_path, disk="public"):
+                    file_bytes = Storage.get(rel_path, binary=True, disk="public")
+                    mime, _ = mimetypes.guess_type(rel_path)
+                    return Response(
+                        file_bytes,
+                        status=200,
+                        headers={"Content-Type": mime or "application/octet-stream"},
+                    )
+
+            router = self.make(Router)
+            try:
+                return router.dispatch(request)
+            except Exception as exc:
+                handler = self.make(ExceptionHandler)
+                handler.report(exc)
+                return handler.render(request, exc)
+        finally:
+            reset_request_context(tokens)
 
     def make_session_manager(self):
         from pyvlara.Session.SessionManager import SessionManager

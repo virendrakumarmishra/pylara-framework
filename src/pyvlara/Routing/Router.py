@@ -175,17 +175,7 @@ class Router:
         return resolved
 
     def _bind_request(self, request) -> None:
-        """Bind the active request instance into the application container."""
-        from pyvlara.Http.Request import Request
-
-        if hasattr(self.app, "instance"):
-            self.app.instance(Request, request)
-            self.app.instance(type(request), request)
-        else:
-            if hasattr(self.app, "_instances"):
-                self.app._instances[Request] = request
-                self.app._instances[type(request)] = request
-            self.app.singleton(Request, lambda _: request)
+        """Request instances are scoped by Application.handle_request()."""
 
     def dispatch(self, request):
         self._bind_request(request)
