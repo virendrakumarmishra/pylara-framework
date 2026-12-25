@@ -1,0 +1,25 @@
+from app.Http.Controllers.Controller import Controller
+from pyvlara.Http.Request import Request
+
+
+class {{ class_name }}(Controller):
+    def index(self):
+        return self.json({"message": "{{ class_name }} index"})
+
+    def create(self):
+        return self.json({"message": "{{ class_name }} create form"})
+
+    def store(self, request: Request):
+        return self.json({"message": "Stored successfully", "data": request.all()}, status=201)
+
+    def show(self, {{ param_name }}: str):
+        return self.json({"id": {{ param_name }}})
+
+    def edit(self, {{ param_name }}: str):
+        return self.json({"message": f"Edit {{{ param_name }}}"})
+
+    def update(self, request: Request, {{ param_name }}: str):
+        return self.json({"message": f"Updated {{{ param_name }}}", "data": request.all()})
+
+    def destroy(self, {{ param_name }}: str):
+        return self.json({"message": f"Deleted {{{ param_name }}}"})

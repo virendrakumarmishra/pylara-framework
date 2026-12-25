@@ -1,6 +1,0 @@
-from app.Http.Controllers.Controller import Controller
-from pylara.Http.Request import Request
-
-
-class {{ class_name }}(Controller):
-    pass

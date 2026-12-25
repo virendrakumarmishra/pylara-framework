@@ -1,0 +1,11 @@
+[project]
+name = "my-test-app"
+version = "0.1.0"
+description = "A PyVLara application"
+requires-python = ">=3.10"
+dependencies = [
+    "pyvlara",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

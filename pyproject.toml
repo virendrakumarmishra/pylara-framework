@@ -3,11 +3,14 @@ requires = ["hatchling >= 1.26"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pylara"
+name = "pyvlara"
 version = "0.1.0"
 description = "A Laravel-inspired MVC web framework for Python"
 readme = "README.md"
 requires-python = ">=3.10"
+authors = [
+    { name = "Virendra Kumar Mishra" },
+]
 dependencies = [
     "Jinja2>=3.1",
 ]
@@ -18,10 +21,10 @@ pgsql = ["psycopg[binary]>=3.1"]
 all-db = ["pymysql>=1.1", "psycopg[binary]>=3.1"]
 
 [project.scripts]
-pylara = "pylara.Console.Installer:main"
+pyvlara = "pyvlara.Console.Installer:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pylara"]
+packages = ["src/pyvlara"]
 ignore-vcs = true
 
 [tool.hatch.build.targets.sdist]

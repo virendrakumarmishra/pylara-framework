@@ -1,0 +1,10 @@
+from pyvlara.Database.Factory import Factory
+
+
+class {{ class_name }}(Factory):
+    # model = User
+
+    def definition(self) -> dict:
+        return {
+            # "name": "Sample User",
+        }

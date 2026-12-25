@@ -1,0 +1,7 @@
+from pyvlara.Testing import TestCase
+
+
+class {{ class_name }}(TestCase):
+    def test_example(self):
+        response = self.get("/")
+        response.assert_ok()

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ app_name | default("PyVLara") }}</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 780px;
+            width: 100%;
+            text-align: center;
+        }
+        .badge {
+            display: inline-block;
+            background-color: #fee2e2;
+            color: #dc2626;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            padding: 0.35rem 0.75rem;
+            border-radius: 9999px;
+            margin-bottom: 1rem;
+        }
+        h1 {
+            font-size: 2.75rem;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: -0.025em;
+            margin-bottom: 0.75rem;
+        }
+        h1 span {
+            color: #ef4444;
+        }
+        .subtitle {
+            font-size: 1.1rem;
+            color: #64748b;
+            margin-bottom: 2.5rem;
+            line-height: 1.6;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1.25rem;
+            text-align: left;
+            margin-bottom: 2.5rem;
+        }
+        .card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+        }
+        .card h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            color: #0f172a;
+            margin-bottom: 0.5rem;
+        }
+        .card p {
+            font-size: 0.9rem;
+            color: #475569;
+            line-height: 1.5;
+        }
+        code {
+            background-color: #f1f5f9;
+            color: #dc2626;
+            padding: 0.15rem 0.4rem;
+            border-radius: 0.25rem;
+            font-size: 0.85em;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        footer {
+            font-size: 0.85rem;
+            color: #94a3b8;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="badge">PyVLara Framework</div>
+        <h1>Py<span>Lara</span></h1>
+        <p class="subtitle">
+            An expressive, Laravel-inspired web framework for Python with MVC architecture,
+            Artisan CLI, database migrations, and Eloquent ORM.
+        </p>
+
+        <div class="grid">
+            <div class="card">
+                <h3>Routing &amp; Controllers</h3>
+                <p>Define clean web routes in <code>routes/web.py</code> and organize handlers inside <code>app/Http/Controllers</code>.</p>
+            </div>
+            <div class="card">
+                <h3>Migrations &amp; ORM</h3>
+                <p>Manage schemas with <code>python artisan migrate</code> and query models with <code>has_many</code> and <code>belongs_to</code>.</p>
+            </div>
+            <div class="card">
+                <h3>Artisan CLI</h3>
+                <p>Scaffold controllers, models, middleware, and requests quickly using <code>python artisan make:model</code>.</p>
+            </div>
+        </div>
+
+        <footer>
+            PyVLara v0.1.0 &bull; Python Web Application Framework
+        </footer>
+    </div>
+</body>
+</html>
