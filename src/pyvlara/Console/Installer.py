@@ -48,6 +48,19 @@ def create_project(project_name: str) -> None:
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.cache", "*.log", ".venv", "*.sqlite", ".git"),
         )
 
+    project_slug = re.sub(
+        r"[^A-Za-z0-9._-]+",
+        "-",
+        Path(project_name).name,
+    ).strip("._-") or "pyvlara-app"
+    project_config = target_dir / "pyproject.toml"
+    if project_config.exists():
+        project_text = project_config.read_text(encoding="utf-8")
+        project_config.write_text(
+            project_text.replace("{{ project_name }}", project_slug),
+            encoding="utf-8",
+        )
+
     # Ensure empty runtime directories exist (wheels skip empty folders)
     for empty_dir in [
         "app/Console/Commands",

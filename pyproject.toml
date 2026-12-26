@@ -7,6 +7,7 @@ name = "pyvlara"
 version = "0.1.0"
 description = "A Laravel-inspired MVC web framework for Python"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.10"
 authors = [
     { name = "Virendra Kumar Mishra" },
@@ -23,9 +24,32 @@ all-db = ["pymysql>=1.1", "psycopg[binary]>=3.1"]
 [project.scripts]
 pyvlara = "pyvlara.Console.Installer:main"
 
+[project.urls]
+Homepage = "https://github.com/virendrakumarmishra/pyvlara-framework"
+Repository = "https://github.com/virendrakumarmishra/pyvlara-framework"
+Issues = "https://github.com/virendrakumarmishra/pyvlara-framework/issues"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyvlara"]
 ignore-vcs = true
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+    "**/.env",
+    "**/*.sqlite",
+    "**/*.sqlite3",
+    "**/*.db",
+    "**/storage/logs/*.log",
+]
 
 [tool.hatch.build.targets.sdist]
 ignore-vcs = true
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+    "**/.env",
+    "**/*.sqlite",
+    "**/*.sqlite3",
+    "**/*.db",
+    "**/storage/logs/*.log",
+]

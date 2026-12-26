@@ -7,6 +7,6 @@ def register(Route):
     Route.middleware(StartSession, VerifyCsrfToken).group(lambda r: (
         r.get("/", lambda: view("welcome")).name("home"),
     ))
-    Route.middleware(StartSession).group(lambda r: (
+    Route.middleware(StartSession, VerifyCsrfToken).group(lambda r: (
         r.resource("users", UserController),
     ))

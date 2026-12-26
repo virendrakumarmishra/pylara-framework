@@ -41,10 +41,10 @@ class Factory(ABC):
             raise ValueError(f"Factory [{self.__class__.__name__}] must define a `model` class attribute.")
 
         if self._count == 1:
-            return self.model(**self._build_attributes(overrides))
+            return self.model(self._build_attributes(overrides))
 
         return [
-            self.model(**self._build_attributes(overrides))
+            self.model(self._build_attributes(overrides))
             for _ in range(self._count)
         ]
 
@@ -64,6 +64,6 @@ class Factory(ABC):
     def _persist_one(self, attrs: dict[str, Any]):
         if hasattr(self.model, "create"):
             return self.model.create(attrs)
-        instance = self.model(**attrs)
+        instance = self.model(attrs)
         instance.save()
         return instance
