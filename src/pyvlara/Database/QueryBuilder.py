@@ -49,7 +49,9 @@ class QueryBuilder:
             bindings.append(val)
         return " WHERE " + " AND ".join(clauses), bindings
 
-    def get(self) -> list:
+    def get(self):
+        from pyvlara.Support.Collection import Collection
+
         cols = ", ".join(self._columns)
         sql = f"SELECT {cols} FROM {self.table}"
         where_sql, bindings = self._build_where_clause()
@@ -73,8 +75,8 @@ class QueryBuilder:
                 if self._eager_loads:
                     instance.load(*self._eager_loads)
                 results.append(instance)
-            return results
-        return rows
+            return Collection(results)
+        return Collection(rows)
 
     def first(self):
         results = self.limit(1).get()

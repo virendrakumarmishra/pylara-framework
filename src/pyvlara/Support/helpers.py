@@ -84,3 +84,10 @@ def redirect(to: str, status: int = 302):
     from pyvlara.Http.Response import Response
 
     return Response("", status=status, headers={"Location": to})
+
+
+def collect(items=None):
+    """Create a new Collection instance from an iterable or dict."""
+    from pyvlara.Support.Collection import Collection
+
+    return Collection(items)
