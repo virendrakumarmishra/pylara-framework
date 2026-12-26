@@ -56,6 +56,7 @@ class ApplicationBuilder:
             self.app.bootstrap_storage()
             self.app.bootstrap_views()
             self.app.bootstrap_mail()
+            self.app.bootstrap_concurrency()
             self.app.bootstrap_auth()
 
             # 3. Register routes
@@ -345,6 +346,15 @@ class Application:
         mail_config = dict(config_repo.get("mail", {}) or {})
         mailer = Mailer(app=self, config=mail_config)
         self.singleton(Mailer, lambda app: mailer)
+
+    def bootstrap_concurrency(self) -> None:
+        """Register the ConcurrencyManager singleton from config/concurrency.py."""
+        from pyvlara.Concurrency.ConcurrencyManager import ConcurrencyManager
+
+        config_repo = self.make(Config)
+        concurrency_config = dict(config_repo.get("concurrency", {}) or {})
+        mgr = ConcurrencyManager(app=self, config=concurrency_config)
+        self.singleton(ConcurrencyManager, lambda app: mgr)
 
 class MiddlewareConfig:
     def __init__(self, app: "Application"):
