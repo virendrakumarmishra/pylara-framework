@@ -1,4 +1,4 @@
-::: {align="center"}
+
 # PyVLara
 
 ### A Laravel-inspired web framework for Python
@@ -334,7 +334,6 @@ for the current licensing terms.
 
 ------------------------------------------------------------------------
 
-::: {align="center"}
 **Built by [Virendra Kumar
 Mishra](https://github.com/virendrakumarmishra)**
 
